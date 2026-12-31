@@ -67,7 +67,11 @@ pub fn start(proc: Loader, context: egui::Context, mpv: Arc<libmpv2::Mpv>) -> Re
     }));
     Ok(())
 }
-pub fn paint(ui: &egui::Ui, thumb: Option<(u64, crate::Bus)>) {
+pub fn paint(
+    ui: &egui::Ui,
+    thumb: Option<(u64, crate::Bus)>,
+    backdrop: Option<([u32; 6], egui::Color32)>,
+) {
     ui.painter().add(egui::PaintCallback {
         rect: ui.max_rect(),
         callback: Arc::new(eframe::egui_glow::CallbackFn::new(move |info, painter| {
@@ -104,6 +108,31 @@ pub fn paint(ui: &egui::Ui, thumb: Option<(u64, crate::Bus)>) {
                         gl.bind_vertex_array(None);
                         sys::mpv_render_context_update(r.raw);
                         sys::mpv_render_context_render(r.raw, args.as_mut_ptr());
+                        // mpv ocupa todo el framebuffer. Recuperar el alfa sólo en las bandas
+                        // exteriores que informa el reproductor para este tamaño de ventana.
+                        if let Some(([vw, vh, left, right, top, bottom], tint)) = backdrop
+                            && [vw, vh] == [w, h]
+                            && left.saturating_add(right) < w
+                            && top.saturating_add(bottom) < h
+                        {
+                            let [red, green, blue, alpha] =
+                                tint.to_array().map(|v| v as f32 / 255.);
+                            gl.enable(glow::SCISSOR_TEST);
+                            gl.clear_color(red, green, blue, alpha);
+                            for (x, y, width, height) in [
+                                (0, 0, left, h),
+                                (w - right, 0, right, h),
+                                (0, h - top, w, top),
+                                (0, 0, w, bottom),
+                            ] {
+                                if width > 0 && height > 0 {
+                                    gl.scissor(x as i32, y as i32, width as i32, height as i32);
+                                    gl.clear(glow::COLOR_BUFFER_BIT);
+                                }
+                            }
+                            gl.disable(glow::SCISSOR_TEST);
+                            gl.clear_color(0., 0., 0., 0.);
+                        }
                         if let Some((id, bus)) = &thumb {
                             // Tomar una sola muestra del video antes de componer el HUD.
                             let scale = (w / 96).min(h / 80).clamp(1, 16);

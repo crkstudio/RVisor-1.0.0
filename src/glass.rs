@@ -5,16 +5,18 @@ use eframe::{
 };
 use std::sync::Arc;
 
+pub const BACKDROP: Color32 = Color32::from_rgba_premultiplied(7, 7, 9, 105);
+
 pub struct Chrome {
-    home: bool,
+    custom_frame: bool,
     requested: Option<bool>,
     acrylic: bool,
 }
 
 impl Chrome {
-    pub fn new(home: bool) -> Self {
+    pub fn new(custom_frame: bool) -> Self {
         Self {
-            home,
+            custom_frame,
             requested: None,
             acrylic: false,
         }
@@ -24,19 +26,17 @@ impl Chrome {
         &mut self,
         ui: &egui::Ui,
         frame: &eframe::Frame,
-        home: bool,
+        custom_frame: bool,
         enabled: bool,
     ) -> bool {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
         use windows_sys::Win32::{Graphics::Dwm::*, UI::Controls::MARGINS};
-        if self.home != home {
-            self.home = home;
+        if self.custom_frame != custom_frame {
+            self.custom_frame = custom_frame;
             ui.ctx()
-                .send_viewport_cmd(egui::ViewportCommand::Decorations(!home));
+                .send_viewport_cmd(egui::ViewportCommand::Decorations(!custom_frame));
             ui.ctx().request_repaint();
-        }
-        if self.requested == Some(enabled) {
-            return self.acrylic;
         }
         let Ok(handle) = frame.window_handle() else {
             return false;
@@ -45,6 +45,35 @@ impl Chrome {
             return false;
         };
         let hwnd = win.hwnd.get() as _;
+        // winit conserva WS_CAPTION incluso sin decoraciones y puede volver a
+        // aplicarlo al maximizar. Con el marco extendido DWM dibuja otra botonera.
+        // Mantener el borde de redimensionado y los estilos de minimizar/maximizar.
+        if !ui.input(|i| i.viewport().fullscreen.unwrap_or(false)) {
+            unsafe {
+                let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+                let caption = WS_CAPTION | WS_SYSMENU;
+                let wanted = if custom_frame {
+                    style & !caption
+                } else {
+                    style | caption
+                };
+                if style != 0 && style != wanted {
+                    SetWindowLongW(hwnd, GWL_STYLE, wanted as i32);
+                    SetWindowPos(
+                        hwnd,
+                        std::ptr::null_mut(),
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER,
+                    );
+                }
+            }
+        }
+        if self.requested == Some(enabled) {
+            return self.acrylic;
+        }
         // El HWND pertenece al Frame y se usa únicamente durante esta llamada.
         let set = |attr: i32, value: i32| unsafe {
             DwmSetWindowAttribute(hwnd, attr as u32, std::ptr::from_ref(&value).cast(), 4) >= 0
@@ -132,32 +161,6 @@ pub fn bright(image: &egui::ColorImage) -> bool {
     }
     total > 64 * 256 * 159
 }
-pub fn button(p: &egui::Painter, r: Rect, fill: Color32, pressed: bool, alpha: f32) {
-    let r = if pressed { r.shrink(1.5) } else { r };
-    let radius = r.height() * 0.5;
-    p.rect_filled(r, radius, fill);
-    p.rect_stroke(
-        r,
-        radius,
-        egui::Stroke::new(1., Color32::from_white_alpha((64. * alpha) as u8)),
-        egui::StrokeKind::Inside,
-    );
-    let y = if pressed {
-        r.bottom() - 1.
-    } else {
-        r.top() + 1.
-    };
-    if r.width() > 2. * radius {
-        p.line_segment(
-            [
-                egui::pos2(r.left() + radius, y),
-                egui::pos2(r.right() - radius, y),
-            ],
-            egui::Stroke::new(1., Color32::from_white_alpha((98. * alpha) as u8)),
-        );
-    }
-}
-
 const VERTEX: &str = r#"#version 330 core
 void main(){
  vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);

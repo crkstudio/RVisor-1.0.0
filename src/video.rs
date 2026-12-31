@@ -19,6 +19,7 @@ pub enum Action {
 }
 #[derive(Default, Clone, PartialEq)]
 pub struct State {
+    pub margins: [u32; 6],
     pub fps: f64,
     pub display: [u32; 2],
     pub size: [u32; 2],
@@ -195,6 +196,15 @@ fn run(m: Arc<Mpv>, bus: Bus, rx: Receiver<Action>) {
                 display.swap(0, 1);
             }
             let state = State {
+                margins: [
+                    "osd-dimensions/w",
+                    "osd-dimensions/h",
+                    "osd-dimensions/ml",
+                    "osd-dimensions/mr",
+                    "osd-dimensions/mt",
+                    "osd-dimensions/mb",
+                ]
+                .map(|key| val(key) as u32),
                 fps: val("container-fps"),
                 display,
                 size: [val("width") as u32, val("height") as u32],
@@ -351,7 +361,11 @@ impl Player {
         } else {
             None
         };
-        render::paint(ui, thumb);
+        render::paint(
+            ui,
+            thumb,
+            (bg.a() < 255).then_some((self.state.margins, bg)),
+        );
         if w > 0 && h > 0 {
             let size = Vec2::new(w as f32, h as f32);
             let frame = size * (rect.size() / size).min_elem();

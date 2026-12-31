@@ -90,6 +90,14 @@ impl Downloads {
                 ui.set_width((size.x-72.).min(420.));
                 *ui.visuals_mut() = if matches!(theme, settings::Theme::White | settings::Theme::Pink) {egui::Visuals::light()} else {egui::Visuals::dark()};
                 ui.visuals_mut().override_text_color = Some(theme.ink());
+                if theme == settings::Theme::Glass {
+                    let visuals = ui.visuals_mut();
+                    visuals.extreme_bg_color = theme.low();
+                    visuals.widgets.inactive.weak_bg_fill = theme.low();
+                    visuals.widgets.hovered.weak_bg_fill = theme.high();
+                    visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1., theme.edge());
+                    visuals.selection.bg_fill = hud::PRIMARY;
+                }
                 egui::ScrollArea::vertical().max_height(size.y-60.).show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.heading("Descargar video");

@@ -176,7 +176,7 @@ fn click(ui: &Ui, r: Rect, id: &str) -> egui::Response {
     ui.interact(r, ui.scope_id().with(id), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
-fn resize_home(ui: &Ui, r: Rect) {
+fn resize_window(ui: &Ui, r: Rect) {
     use egui::{CursorIcon as C, viewport::ResizeDirection as D};
     let Some(pos) = ui.input(|i| i.pointer.hover_pos()) else {
         return;
@@ -203,10 +203,13 @@ fn resize_home(ui: &Ui, r: Rect) {
     }
 }
 
-fn caption(ui: &Ui, r: Rect, ink: Color, drag_end: f32) {
+pub fn caption(ui: &Ui, r: Rect, ink: Color, start: f32, drag_end: f32) {
     let maximized = ui.input(|i| i.viewport().maximized.unwrap_or(false));
     let drag = ui.interact(
-        Rect::from_min_max(r.min + vec2(5., 5.), pos2(drag_end, r.top() + 48.)),
+        Rect::from_min_max(
+            r.min + vec2(start, 5.),
+            pos2(drag_end.max(r.left() + start), r.top() + 48.),
+        ),
         ui.scope_id().with("caption"),
         Sense::click_and_drag(),
     );
@@ -276,7 +279,7 @@ fn caption(ui: &Ui, r: Rect, ink: Color, drag_end: f32) {
         }
     }
     if !maximized {
-        resize_home(ui, r);
+        resize_window(ui, r);
     }
 }
 
@@ -474,19 +477,22 @@ impl App {
     }
     fn floating(&self, ui: &Ui, r: Rect, col: Color) {
         shadow(ui, r, 12);
-        self.surface(ui, r, 12., col, 1.);
+        ui.painter().rect_filled(r, 12, col);
+        if self.settings.theme == settings::Theme::Glass {
+            ui.painter().rect_stroke(
+                r,
+                12,
+                Stroke::new(1., self.settings.theme.edge()),
+                egui::StrokeKind::Inside,
+            );
+        }
     }
     pub fn welcome(&mut self, ui: &Ui) {
         let r = ui.max_rect();
         let p = ui.painter();
         let t = self.settings.theme;
         let ink = t.ink();
-        let glass = t == settings::Theme::Glass;
-        let muted = if glass {
-            Color::from_rgb(199, 201, 207)
-        } else {
-            t.muted()
-        };
+        let muted = t.muted();
         let compact = r.height() < 420.;
         let narrow = r.width() < 590.;
         let w = (r.width() - 40.).min(672.);
@@ -519,7 +525,13 @@ impl App {
             .filter(|_| r.width() >= 540.)
             .map(|v| format!("Actualizar a {v}"));
         if !self.full {
-            caption(ui, r, ink, gear - if update.is_some() { 178. } else { 20. });
+            caption(
+                ui,
+                r,
+                ink,
+                5.,
+                gear - if update.is_some() { 178. } else { 20. },
+            );
             p.vline(
                 gear + 26.,
                 17.0..=35.0,
@@ -600,12 +612,6 @@ impl App {
             let fg = if i == 0 { Color::WHITE } else { ink };
             let fill = if i == 0 {
                 if res.hovered() { COLORS[0] } else { PRIMARY }
-            } else if glass {
-                if res.hovered() {
-                    Color::from_rgb(54, 56, 62)
-                } else {
-                    Color::from_rgb(39, 41, 46)
-                }
             } else if res.hovered() {
                 t.high()
             } else {
@@ -759,7 +765,7 @@ impl App {
     }
 
     fn tool(&self, ui: &Ui, r: Rect, s: &str, tip: &str, active: bool) -> bool {
-        let t = self.panel_theme();
+        let t = self.settings.theme;
         let res = click(ui, r, tip).on_hover_text(tip);
         if active || res.hovered() {
             ui.painter()
@@ -896,18 +902,29 @@ impl App {
         false
     }
     pub fn overlay(&mut self, ui: &mut Ui, alpha: f32) {
+        let custom = self.settings.theme == settings::Theme::Glass && !self.full;
         if self.hud.hidden || alpha <= 0. {
+            if custom {
+                let r = ui.max_rect();
+                if ui.input(|i| i.pointer.hover_pos().is_some_and(|p| p.y < 52.)) {
+                    let b = Rect::from_min_size(r.min, vec2(r.width(), 52.));
+                    ui.painter().rect_filled(b, 0, self.settings.theme.low());
+                    caption(ui, r, self.settings.theme.ink(), 5., r.right() - 138.);
+                } else if !ui.input(|i| i.viewport().maximized.unwrap_or(false)) {
+                    resize_window(ui, r);
+                }
+            }
             if self.is_video && alpha <= 0. {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::None);
             }
             return;
         }
         let r = ui.max_rect();
-        let t = self.panel_theme();
+        let t = self.settings.theme;
         let ink = t.ink();
         let muted = t.muted();
-        let w = r.width();
-        let x = r.right();
+        let w = r.width() - if custom { 138. } else { 0. };
+        let x = r.left() + w;
         let small = w < 720.;
         let [mw, mh] = if self.is_video {
             self.video.state.size
@@ -939,7 +956,7 @@ impl App {
             let p = ui.painter().clone();
             self.surface(
                 ui,
-                Rect::from_min_size(r.min, vec2(w, 56.)),
+                Rect::from_min_size(r.min, vec2(r.width(), 56.)),
                 0.,
                 t.low(),
                 alpha,
@@ -968,18 +985,24 @@ impl App {
             } else {
                 0.
             };
-            let tw = (end - 132. - dw).min(
+            if custom {
+                caption(ui, r, ink, 108., if w < 272. { x - 92. } else { end });
+                p.vline(x, 17.0..=37.0, Stroke::new(1., t.edge()));
+            }
+            let tw = (end - 132. - dw).max(0.).min(
                 p.layout_no_wrap(name.clone(), FontId::proportional(13.), ink)
                     .size()
                     .x
                     + 4.,
             );
-            clipped(
-                ui,
-                Rect::from_min_size(pos2(128., 12.), vec2(tw, 32.)),
-                &name,
-                ink,
-            );
+            if tw > 12. {
+                clipped(
+                    ui,
+                    Rect::from_min_size(pos2(128., 12.), vec2(tw, 32.)),
+                    &name,
+                    ink,
+                );
+            }
             if dw > 0. {
                 let badge = box_at(136. + tw + dw / 2., 28., dw, 24.);
                 p.rect_filled(badge, 4, t.high());
@@ -1045,13 +1068,15 @@ impl App {
                 }
                 glyph(ui, open.left_center() + vec2(16., 0.), "\u{e2c8}", 16., ink);
             }
-            if self.tool(
-                ui,
-                box_at(x - 111., 28., 34., 34.),
-                "\u{e8f5}",
-                "Ocultar HUD · H",
-                false,
-            ) {
+            if w >= 272.
+                && self.tool(
+                    ui,
+                    box_at(x - 111., 28., 34., 34.),
+                    "\u{e8f5}",
+                    "Ocultar HUD · H",
+                    false,
+                )
+            {
                 self.hud.hidden = true;
                 self.hud.info = false;
             }
@@ -1088,7 +1113,7 @@ impl App {
                     ),
                     (
                         1,
-                        x - if small { 26. } else { 52. },
+                        r.right() - if small { 26. } else { 52. },
                         "\u{e5cc}",
                         "Siguiente",
                     ),
@@ -1108,7 +1133,7 @@ impl App {
             }
             self.dock(ui, r, alpha);
             if self.hud.info {
-                let b = Rect::from_min_size(pos2(x - 316., 68.), vec2(300., 158.));
+                let b = Rect::from_min_size(pos2(r.right() - 316., 68.), vec2(300., 158.));
                 self.floating(ui, b, t.surface());
                 bold(
                     ui,
@@ -1120,7 +1145,7 @@ impl App {
                 );
                 if self.tool(
                     ui,
-                    box_at(x - 38., 90., 30., 30.),
+                    box_at(b.right() - 22., 90., 30., 30.),
                     "\u{e5cd}",
                     "Cerrar datos",
                     false,
@@ -1174,7 +1199,7 @@ impl App {
         }
     }
     fn dock(&mut self, ui: &Ui, r: Rect, alpha: f32) {
-        let t = self.panel_theme();
+        let t = self.settings.theme;
         let p = ui.painter();
         let video = self.is_video;
         let wide = r.width() > 760.;
@@ -1366,7 +1391,7 @@ impl App {
             .interact(r, ui.scope_id().with(id), Sense::click_and_drag())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         let p = ui.painter();
-        let t = self.panel_theme();
+        let t = self.settings.theme;
         let c = t.accent(self.hud.tint);
         let a = r.left_center();
         let mid = a + vec2(r.width() * f.clamp(0., 1.), 0.);
@@ -1385,7 +1410,7 @@ impl App {
     }
 
     fn popup(&mut self, ui: &Ui, r: Rect, m: Menu) {
-        let t = self.panel_theme();
+        let t = self.settings.theme;
         let recent: Vec<_> = self
             .hud
             .history

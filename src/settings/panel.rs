@@ -98,7 +98,6 @@ impl Options {
     }
 }
 struct Body<'a> {
-    glass: bool,
     ui: &'a Ui,
     r: Rect,
     t: Theme,
@@ -152,17 +151,17 @@ impl Body<'_> {
         } else {
             self.t.muted()
         };
-        if self.glass {
-            crate::glass::button(
-                self.ui.painter(),
-                r,
-                fill,
-                res.is_pointer_button_down_on() && enabled,
-                1.,
-            );
+        let face = if self.t == Theme::Glass && !primary {
+            if hot { self.t.high() } else { self.t.low() }
         } else {
-            self.ui.painter().rect_filled(r, 8., fill);
-        }
+            fill
+        };
+        let face_rect = if enabled && res.is_pointer_button_down_on() {
+            r.shrink(1.)
+        } else {
+            r
+        };
+        self.ui.painter().rect_filled(face_rect, 9., face);
         self.ui.painter().text(
             r.center(),
             egui::Align2::CENTER_CENTER,
@@ -263,7 +262,14 @@ impl App {
         let v = ui.max_rect();
         let p = ui.painter();
         let top = Rect::from_min_size(v.min, vec2(v.width(), 48.));
-        p.rect_filled(top, 0, t.low());
+        let custom = t == Theme::Glass && !self.full;
+        let cap = if custom { 138. } else { 0. };
+        if custom {
+            hud::caption(ui, v, t.ink(), 152., v.right() - cap);
+        }
+        if t != Theme::Glass {
+            p.rect_filled(top, 0, t.low());
+        }
         let b = Rect::from_min_size(v.min + vec2(20., 10.), vec2(128., 28.));
         let res = button(ui, "volver", b);
         p.rect_filled(b, 8, if res.hovered() { t.surface() } else { t.high() });
@@ -282,11 +288,13 @@ impl App {
             t.ink(),
         );
         back |= res.clicked();
-        text(ui, v.min + vec2(161., 24.), "/", 14., t.muted());
-        text(ui, v.min + vec2(180., 24.), "Configuración", 15., t.ink());
-        if v.width() > 470. {
+        if v.width() - cap > 300. {
+            text(ui, v.min + vec2(161., 24.), "/", 14., t.muted());
+            text(ui, v.min + vec2(180., 24.), "Configuración", 15., t.ink());
+        }
+        if v.width() - cap > 470. {
             p.text(
-                top.right_center() - vec2(20., 0.),
+                top.right_center() - vec2(20. + cap, 0.),
                 egui::Align2::RIGHT_CENTER,
                 concat!("RVisor  v", env!("CARGO_PKG_VERSION")),
                 egui::FontId::monospace(12.),
@@ -311,9 +319,7 @@ impl App {
                 },
             );
             let p = ui.painter();
-            if let Some(glass) = self.glass.layer {
-                p.add(glass.shape(rail, 16., 1.));
-            } else {
+            if t != Theme::Glass {
                 p.rect_filled(rail, 12, t.low());
             }
             for (index, i) in [0, 1, 5, 6, 2, 3, 4].into_iter().enumerate() {
@@ -335,6 +341,13 @@ impl App {
                 let active = self.settings.tab == i;
                 if active || res.hovered() {
                     p.rect_filled(b, 8, t.high());
+                }
+                if active && wide && t == Theme::Glass {
+                    p.rect_filled(
+                        Rect::from_center_size(b.left_center() + vec2(2., 0.), vec2(3., 16.)),
+                        2,
+                        t.accent(draft.2),
+                    );
                 }
                 hud::glyph(
                     ui,
@@ -370,14 +383,17 @@ impl App {
             };
             let card =
                 Rect::from_min_size(origin + vec2(side + gap, top), vec2(width - side - gap, h));
-            if let Some(glass) = self.glass.layer {
-                p.add(glass.shape(card, 16., 1.));
-            } else {
-                p.rect_filled(card, 12, t.surface());
+            p.rect_filled(card, 14, t.surface());
+            if t == Theme::Glass {
+                p.rect_stroke(
+                    card,
+                    14,
+                    Stroke::new(1., t.edge()),
+                    egui::StrokeKind::Inside,
+                );
             }
             let pad = if card.width() < 440. { 14. } else { 24. };
             let b = Body {
-                glass: self.glass.layer.is_some(),
                 ui,
                 r: card.shrink2(vec2(pad, 10.)),
                 t,

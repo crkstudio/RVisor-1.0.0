@@ -118,6 +118,7 @@ impl Theme {
     }
     pub fn low(self) -> C {
         match self {
+            Self::Glass => C::from_rgb(30, 31, 35),
             Self::Black => C::from_rgb(29, 27, 25),
             Self::White => C::from_rgb(249, 242, 238),
             _ => self.surface(),
@@ -125,6 +126,7 @@ impl Theme {
     }
     pub fn high(self) -> C {
         match self {
+            Self::Glass => C::from_rgb(54, 56, 62),
             Self::Black => C::from_rgb(44, 41, 39),
             Self::White => C::from_rgb(232, 225, 221),
             _ => self.surface().lerp_to_gamma(self.ink(), 0.1),
@@ -140,6 +142,7 @@ impl Theme {
     }
     pub fn ink(self) -> C {
         match self {
+            Self::Glass => C::from_rgb(246, 246, 248),
             Self::White => C::from_rgb(29, 27, 25),
             Self::Pink => C::from_rgb(92, 30, 63),
             _ => C::from_rgb(232, 225, 221),
@@ -147,6 +150,7 @@ impl Theme {
     }
     pub fn muted(self) -> C {
         match self {
+            Self::Glass => C::from_rgb(196, 199, 207),
             Self::White => C::from_rgb(89, 65, 58),
             Self::Pink => C::from_rgb(139, 70, 102),
             _ => C::from_rgb(225, 191, 181),
@@ -170,19 +174,16 @@ impl Theme {
         match self {
             Self::Black => C::from_rgb(33, 31, 29),
             Self::White => C::from_rgb(243, 237, 233),
-            Self::Glass => C::from_rgb(24, 32, 49),
+            Self::Glass => C::from_rgb(39, 41, 46),
             Self::Pink => C::from_rgba_unmultiplied(255, 244, 249, 241),
         }
     }
     pub fn edge(self) -> C {
         match self {
-            Self::Glass => C::from_white_alpha(100),
+            Self::Glass => C::from_white_alpha(31),
             Self::Black => C::from_white_alpha(34),
             _ => self.ink().gamma_multiply(0.15),
         }
-    }
-    pub fn background(self, ui: &Ui) {
-        ui.painter().rect_filled(ui.max_rect(), 0, self.bg());
     }
 }
 #[derive(Default)]

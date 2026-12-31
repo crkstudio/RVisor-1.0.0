@@ -1,6 +1,6 @@
 # RVisor · Visor para Windows x64
 
-Visor 1.14.0 permite abrir fotos y videos, convertir imágenes y descargar videos de publicaciones públicas.
+Visor 1.14.1 permite abrir fotos y videos, convertir imágenes y descargar videos de publicaciones públicas.
 
 [Descargar la última versión](https://github.com/crkstudio/RVisor-1.0.0/releases/latest) · [Historial de versiones](https://github.com/crkstudio/RVisor-1.0.0/releases)
 
@@ -18,7 +18,7 @@ Los tres enlaces de formatos adicionales abren los servicios externos en el nave
 
 ## Instalación y uso
 
-Ejecutá Visor-1.14.0-x64.exe. Se instala para tu usuario en %LOCALAPPDATA%\Programs\VisorRust y crea un acceso en Inicio. Al terminar podés abrir Configuración → Aplicaciones → Aplicaciones predeterminadas y elegir Visor para las extensiones que quieras. El instalador no establece valores UserChoice. Podés desinstalar desde Aplicaciones instaladas.
+Ejecutá Visor-1.14.1-x64.exe. Se instala para tu usuario en %LOCALAPPDATA%\Programs\VisorRust y crea un acceso en Inicio. Al terminar podés abrir Configuración → Aplicaciones → Aplicaciones predeterminadas y elegir Visor para las extensiones que quieras. El instalador no establece valores UserChoice. Podés desinstalar desde Aplicaciones instaladas.
 
 La edición portátil se usa extrayendo todo el ZIP a una carpeta y ejecutando visor.exe. Mantené las tres DLL al lado del ejecutable. Abrí una foto o video con Ctrl+O, arrastralo a la ventana o ejecutá visor.exe "C:\Fotos\vacaciones 1.jpg". Una segunda apertura reutiliza la ventana de la sesión. Ambas ediciones comparten volumen y registro. La desinstalación conserva las preferencias personales.
 
@@ -50,7 +50,7 @@ Para mantenimiento, el código de examples/publicar.rs usa la clave de usuario V
 
 ## Liquid Glass en Windows
 
-Elegí **Configuración → Imagen y color → Estilo → Glass** y guardá los cambios. RVisor adapta el [shader HyperGlass de RustyFiles](https://github.com/gelenmedya/rustyfiles/blob/9f06a995022e3d4cdfbd04bc2d66f9fe2e4b2403/crates/rf-glass/src/glass.hlsl) a GLSL 3.30. La textura procede del propio visor. El shader calcula la refracción del borde, dispersión, desenfoque y reflejos. Se usan superficies opacas si el sistema desactiva la transparencia o la GPU no admite el efecto. Véase [licencia MIT](licencias/RustyFiles.txt).
+Elegí **Configuración → Imagen y color → Estilo → Glass** y guardá los cambios. RVisor adapta el [shader HyperGlass de RustyFiles](https://github.com/gelenmedya/rustyfiles/blob/9f06a995022e3d4cdfbd04bc2d66f9fe2e4b2403/crates/rf-glass/src/glass.hlsl) a GLSL 3.30. La ventana usa el fondo acrílico de Windows. Los menús y las tarjetas son sólidos. El HUD sólo refracta las zonas donde hay una imagen o un video. El shader calcula la refracción del borde, dispersión, desenfoque y reflejos. Se usan superficies opacas si el sistema desactiva la transparencia o la GPU no admite el efecto. Véase [licencia MIT](licencias/RustyFiles.txt).
 
 Abrir al iniciar Windows es opcional y comienza desactivado. El interruptor registra la ruta del ejecutable para tu usuario. Si usás el ZIP portátil, desactivalo antes de mover o borrar la carpeta. En Windows, el botón de configuración abre Aplicaciones predeterminadas. Instalá Visor para que aparezca registrado y confirmá las extensiones en Configuración.
 

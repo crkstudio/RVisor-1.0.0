@@ -113,13 +113,6 @@ struct App {
     log: Sender<String>,
 }
 impl App {
-    fn panel_theme(&self) -> settings::Theme {
-        if self.glass.layer.is_some_and(|l| l.bright) {
-            settings::Theme::White
-        } else {
-            self.settings.theme
-        }
-    }
     fn open(&mut self, p: PathBuf) {
         if let Err(e) = args::validate(&p) {
             self.error = e.to_string();
@@ -494,6 +487,9 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if ui.input(|i| i.modifiers.alt && i.key_pressed(Key::F4)) {
+            ui.ctx().send_viewport_cmd(Cmd::Close);
+        }
         if self.settings.theme == settings::Theme::Glass
             && ui.input(|i| {
                 i.events
@@ -534,33 +530,26 @@ impl eframe::App for App {
         }
         let theme = self.settings.theme;
         let home = !self.settings.open && (self.path.is_none() || !self.error.is_empty());
-        let acrylic = self.chrome.sync(
-            ui,
-            frame,
-            home,
-            home && theme == settings::Theme::Glass && !self.glass.solid,
-        );
-        if acrylic {
-            ui.painter().rect_filled(
-                ui.max_rect(),
-                0,
-                egui::Color32::from_rgba_unmultiplied(16, 17, 20, 105),
-            );
-        } else {
-            theme.background(ui);
-        }
-        if home {
+        let glass = theme == settings::Theme::Glass;
+        let acrylic = self
+            .chrome
+            .sync(ui, frame, home || glass, glass && !self.glass.solid);
+        let background = if acrylic { glass::BACKDROP } else { theme.bg() };
+        ui.painter().rect_filled(ui.max_rect(), 0, background);
+        let media = !home && !self.settings.open;
+        if !media {
             self.glass.bright = false;
-        } else if self.is_video && self.error.is_empty() {
+        } else if self.is_video {
             self.video.draw(
                 ui,
                 self.settings.options,
-                self.settings.open || self.downloads.open || self.hud.has_menu(),
-                self.full || self.hud.hidden || self.settings.theme == settings::Theme::Glass,
-                theme.bg(),
+                self.downloads.open || self.hud.has_menu(),
+                self.full || self.hud.hidden || glass,
+                background,
             );
-        } else if !self.settings.open {
+        } else {
             self.photo(ui);
+            self.glass.bright = self.base.as_ref().is_some_and(|f| f.bright);
         }
 
         let alpha = if self.settings.open
@@ -572,24 +561,12 @@ impl eframe::App for App {
         } else {
             self.hud.opacity(ui, self.settings.options.seconds())
         };
-        if self.settings.open {
-            theme.background(ui);
-            self.glass.bright = false;
-        } else if !home && let Some(f) = &self.base {
-            self.glass.bright = f.bright;
-        }
         self.glass.update(
             ui,
             frame,
-            !home
-                && theme == settings::Theme::Glass
-                && alpha > 0.
-                && (!self.hud.hidden || self.settings.open),
+            media && glass && acrylic && alpha > 0. && !self.hud.hidden && !self.downloads.open,
         );
         if self.settings.open {
-            if self.glass.layer.is_none() {
-                theme.background(ui);
-            }
             self.menu(ui);
         } else {
             if home {
@@ -598,7 +575,7 @@ impl eframe::App for App {
                 self.overlay(ui, alpha);
             }
             if self.downloads.open {
-                self.downloads.show(ui, self.panel_theme(), &self.bus);
+                self.downloads.show(ui, theme, &self.bus);
             }
         }
         if self.tex.is_some() {
