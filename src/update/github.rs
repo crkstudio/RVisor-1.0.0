@@ -11,10 +11,11 @@ pub struct Release {
     size: u64,
 }
 
-fn client(seconds: u64) -> Result<Client> {
+fn client(seconds: u64, redirects: reqwest::redirect::Policy) -> Result<Client> {
     Ok(Client::builder()
         .user_agent(concat!("RVisor/", env!("CARGO_PKG_VERSION")))
         .https_only(true)
+        .redirect(redirects)
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(seconds))
         .build()?)
@@ -52,8 +53,8 @@ fn parse(data: &[u8], current: &str) -> Result<Option<Release>> {
     }))
 }
 
-fn latest(current: &str) -> Result<Option<Release>> {
-    let response = client(10)?
+fn latest_api(current: &str) -> Result<Option<Release>> {
+    let response = client(10, reqwest::redirect::Policy::none())?
         .get(format!(
             "https://api.github.com/repos/{REPO}/releases/latest"
         ))
@@ -65,10 +66,84 @@ fn latest(current: &str) -> Result<Option<Release>> {
     parse(&data, current)
 }
 
+fn package_url(v: &str) -> String {
+    format!("https://github.com/{REPO}/releases/download/v{v}/Visor-{v}-x64.visor")
+}
+
+// La ruta pública de Releases sigue disponible cuando la cuota de la API está agotada.
+fn latest_web(current: &str) -> Result<Option<Release>> {
+    let base = format!("https://github.com/{REPO}/releases/");
+    let response = client(10, reqwest::redirect::Policy::none())?
+        .head(format!("{base}latest"))
+        .header("Cache-Control", "no-cache")
+        .send()?
+        .error_for_status()?;
+    ensure!(
+        response.status().is_redirection(),
+        "GitHub no indicó la última versión"
+    );
+    let location = response
+        .headers()
+        .get(reqwest::header::LOCATION)
+        .context("Falta la etiqueta de GitHub")?
+        .to_str()?;
+    let tag = response.url().join(location)?;
+    let v = tag
+        .as_str()
+        .strip_prefix(&format!("{base}tag/v"))
+        .context("Etiqueta de otro repositorio")?;
+    let [a, b, c] = version(v)?;
+    ensure!(v == format!("{a}.{b}.{c}"), "Etiqueta incorrecta");
+    if [a, b, c] <= version(current)? {
+        return Ok(None);
+    }
+    let asset = client(12, reqwest::redirect::Policy::limited(5))?
+        .head(package_url(v))
+        .header("Accept-Encoding", "identity")
+        .send()?
+        .error_for_status()?;
+    ensure!(
+        asset.status() == reqwest::StatusCode::OK,
+        "Paquete no disponible"
+    );
+    let size = asset
+        .headers()
+        .get(reqwest::header::CONTENT_LENGTH)
+        .and_then(|h| h.to_str().ok()?.parse::<u64>().ok())
+        .filter(|n| (128..=LIMIT).contains(n))
+        .context("Tamaño de actualización inválido")?;
+    Ok(Some(Release {
+        version: v.into(),
+        size,
+    }))
+}
+fn latest(current: &str) -> Result<Option<Release>> {
+    latest_web(current)
+        .or_else(|web| latest_api(current).with_context(|| format!("GitHub Releases: {web}")))
+}
+fn explain(error: &anyhow::Error) -> String {
+    if let Some(e) = error.downcast_ref::<reqwest::Error>() {
+        if e.is_timeout() {
+            return "GitHub tardó demasiado en responder.".into();
+        }
+        if e.is_connect() {
+            return "No se pudo conectar con GitHub. Revisá la red.".into();
+        }
+        if let Some(status) = e.status() {
+            return format!(
+                "GitHub respondió HTTP {}. Volvé a intentar más tarde.",
+                status.as_u16()
+            );
+        }
+    }
+    "No se pudo leer la versión publicada en GitHub.".into()
+}
 fn fetch(release: &Release) -> Result<tempfile::TempPath> {
-    let v = &release.version;
-    let url = format!("https://github.com/{REPO}/releases/download/v{v}/Visor-{v}-x64.visor");
-    let response = client(300)?.get(url).send()?.error_for_status()?;
+    let response = client(300, reqwest::redirect::Policy::limited(5))?
+        .get(package_url(&release.version))
+        .header("Accept-Encoding", "identity")
+        .send()?
+        .error_for_status()?;
     let mut file = tempfile::NamedTempFile::new()?;
     let bytes = std::io::copy(&mut response.take(release.size + 1), &mut file)?;
     ensure!(bytes == release.size, "Descarga incompleta");
@@ -108,7 +183,7 @@ impl Updater {
             let message = match &result {
                 Ok(Some(r)) => format!("Visor {} disponible", r.version),
                 Ok(None) if manual => "Ya tenés la última versión.".into(),
-                Err(_) if manual => "No se pudo consultar GitHub.".into(),
+                Err(e) => explain(e),
                 _ => String::new(),
             };
             bus.send(Event::Update(Status::Searched(result.ok(), message)));
@@ -165,7 +240,11 @@ mod tests {
     #[test]
     #[ignore = "Necesita la versión publicada en GitHub"]
     fn published() -> Result<()> {
-        let release = latest("1.10.1")?.context("Falta release")?;
+        let release = latest_web("1.10.1")?.context("Falta release")?;
+        println!(
+            "GitHub Releases v{} · {} bytes",
+            release.version, release.size
+        );
         let path = fetch(&release)?;
         assert_eq!(check_for(&path, "1.10.1")?.1, release.version);
         assert!(latest(&release.version)?.is_none());

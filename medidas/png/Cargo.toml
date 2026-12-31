@@ -1,8 +1,0 @@
-[package]
-name="prueba-png"
-edition="2024"
-version="0.1.0"
-[dependencies]
-png="=0.18.1"
-zune-png="=0.5.4"
-zune-core="=0.5.6"

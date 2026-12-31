@@ -1,6 +1,6 @@
-# RVisor 1.0.0 · Visor para Windows x64
+# RVisor · Visor para Windows x64
 
-Visor 1.13.0 permite abrir fotos y videos, convertir imágenes y descargar videos de publicaciones públicas.
+Visor 1.13.1 permite abrir fotos y videos, convertir imágenes y descargar videos de publicaciones públicas.
 
 [Descargar la última versión](https://github.com/crkstudio/RVisor-1.0.0/releases/latest) · [Historial de versiones](https://github.com/crkstudio/RVisor-1.0.0/releases)
 
@@ -18,7 +18,7 @@ Los tres enlaces de formatos adicionales abren los servicios externos en el nave
 
 ## Instalación y uso
 
-Ejecutá Visor-1.13.0-x64.exe. Se instala para tu usuario en %LOCALAPPDATA%\Programs\VisorRust y crea un acceso en Inicio. Al terminar podés abrir Configuración → Aplicaciones → Aplicaciones predeterminadas y elegir Visor para las extensiones que quieras. El instalador no establece valores UserChoice. Podés desinstalar desde Aplicaciones instaladas.
+Ejecutá Visor-1.13.1-x64.exe. Se instala para tu usuario en %LOCALAPPDATA%\Programs\VisorRust y crea un acceso en Inicio. Al terminar podés abrir Configuración → Aplicaciones → Aplicaciones predeterminadas y elegir Visor para las extensiones que quieras. El instalador no establece valores UserChoice. Podés desinstalar desde Aplicaciones instaladas.
 
 La edición portátil se usa extrayendo todo el ZIP a una carpeta y ejecutando visor.exe. Mantené las tres DLL al lado del ejecutable. Abrí una foto o video con Ctrl+O, arrastralo a la ventana o ejecutá visor.exe "C:\Fotos\vacaciones 1.jpg". Una segunda apertura reutiliza la ventana de la sesión. Ambas ediciones comparten volumen y registro. La desinstalación conserva las preferencias personales.
 
@@ -34,7 +34,7 @@ Ctrl + K o Ctrl + E abre Convertir. Usá la foto abierta o elegí otra. Elegí P
 
 ## Actualizaciones desde GitHub
 
-Desde Visor 1.11.0, al iniciar el proceso se consulta en segundo plano la última versión estable publicada en este repositorio. La consulta no envía nombres de archivos ni requiere una cuenta de GitHub. Si no hay conexión, el visor sigue funcionando sin mostrar avisos. Cuando hay una versión nueva, aparece un botón en el inicio.
+Al iniciar, RVisor consulta en segundo plano la última versión estable mediante el enlace público de GitHub Releases. Si falla, usa la API de GitHub como respaldo. Antes de instalar comprueba el tamaño, la versión y la firma del paquete. La consulta no envía nombres de archivos ni requiere una cuenta de GitHub. Si no hay conexión, el visor sigue funcionando sin mostrar avisos. Cuando hay una versión nueva, aparece un botón en el inicio.
 
 En **Configuración → Actualizaciones** podés desactivar **Buscar al iniciar** o elegir **Buscar ahora**. Para actualizar, pulsá **Descargar Visor** y, una vez verificada la firma, **Cerrar Visor e instalar**. La aplicación nunca instala en segundo plano. Si usás la edición portátil, descargá el nuevo ZIP para mantener ese formato.
 
@@ -89,13 +89,11 @@ El visor no edita los medios. Los parámetros de mpv desactivan configuraciones 
 
 Pasá --benchmark al primer proceso para registrar las aperturas en %LOCALAPPDATA%\VisorRust\visor.log y en la salida redirigida. El registro rota al superar 1 MiB y conserva una copia. El volumen se guarda en volumen.txt. El tiempo interno de fotos llega hasta la solicitud de textura. El de videos llega hasta la recepción de PlaybackRestart. Para medir la presentación visible usamos además un proceso externo que comprueba píxeles del escritorio.
 
-En una prueba histórica de release con archivos sintéticos, el JPEG de 4000 x 3000 apareció en 264 ms y la segunda foto precargada en 16 ms. El primer cuadro de cinco videos 1080p apareció en 378 a 424 ms, con nvdec para H.264 y VP9 y salida WASAPI. Se usó un proceso nuevo por video. No se vació la caché de Windows. La carga de libmpv se aplaza hasta el primer video. En una compilación intermedia una prueba de cambio de foto a video excedió los 4 s del sondeo. En la última prueba se completaron los tres cambios en 206, 72 y 124 ms. No se garantiza el arranque en frío. Los tiempos varían según el contenido y el equipo.
-
 La ventana de cinco fotos incluye la actual y dos por lado. Al llegar a los extremos se completa con fotos del otro lado. Se omiten los videos en la precarga. Cada foto se ajusta a los píxeles físicos del monitor con su orientación, sin ampliar las pequeñas. La caché LRU tiene un límite adicional de 512 MiB para texturas de las vistas y cuadros de animación. El límite excluye buffers temporales del decodificador, el detalle de zoom, el controlador gráfico y el video.
 
 Al ampliar, se ve enseguida la textura disponible. Solo si está reducida, Visor vuelve a leer el archivo para cargar el detalle original hasta el límite de la GPU. Al ajustar o navegar, libera la textura de detalle. El porcentaje usa las dimensiones originales. La decodificación puede generar temporalmente el raster completo incluso al crear la vista de pantalla. Las fotos estáticas no conservan esa copia ni la vista en RAM tras la transferencia. En GIF y WebP animados se conservan los cuadros adicionales para repetir la animación.
 
-Desde la versión 1.6.0 la primera foto estática opaca puede aparecer antes de que se inicialice OpenGL. Se dibuja con GDI en la misma ventana y se comparte el búfer con egui para evitar otra decodificación. La espera inicial por la foto está limitada a 85 ms. Si tarda más o requiere transparencia o animación, se usa la presentación habitual. Los controles quedan disponibles cuando termina de iniciar OpenGL. Con --benchmark se registra la presentación GDI por separado del primer cuadro de egui. Consultá medidas/frio.md en el ZIP de fuentes para reproducir la comparación con 1.5.0.
+Desde la versión 1.6.0 la primera foto estática opaca puede aparecer antes de que se inicialice OpenGL. Se dibuja con GDI en la misma ventana y se comparte el búfer con egui para evitar otra decodificación. La espera inicial por la foto está limitada a 85 ms. Si tarda más o requiere transparencia o animación, se usa la presentación habitual. Los controles quedan disponibles cuando termina de iniciar OpenGL. Con --benchmark se registra la presentación GDI por separado del primer cuadro de egui.
 
 El directorio deps/glutin-winit incluye la versión 0.5.0 de glutin-winit bajo licencia MIT, con una modificación local en src/lib.rs que permite dibujar una vez en la ventana antes de inicializar WGL. Cargo utiliza esa copia mediante [patch.crates-io]. Conservá el directorio al compilar.
 
@@ -130,7 +128,7 @@ Para compilar el visor sin los decodificadores opcionales usá cargo build --rel
     cargo xtask prueba video
     cargo xtask prueba alternar
 
-Las pruebas de ventana usan un perfil temporal y necesitan un escritorio visible. Las capturas se escriben en target. Para generar clips de prueba se requiere FFmpeg en PATH. Los DNG sintéticos se regeneran con cargo xtask dng. Para comparar ejecutables usá cargo xtask prueba apertura, memoria o frio seguido de las rutas. El prototipo tiene sus instrucciones en prototipo/README.md.
+Las pruebas de ventana usan un perfil temporal y necesitan un escritorio visible. Las capturas se escriben en target. Para generar clips de prueba se requiere FFmpeg en PATH. Los DNG sintéticos se regeneran con cargo xtask dng. Para comparar ejecutables usá cargo xtask prueba apertura, memoria o frio seguido de las rutas.
 
 ## Componentes y licencias
 

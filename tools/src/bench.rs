@@ -52,15 +52,12 @@ impl Drop for Window {
     }
 }
 impl Window {
-    fn open(exe: &Path, profile: &Path, file: Option<&Path>, mode: Option<&str>) -> Result<Self> {
+    fn open(exe: &Path, profile: &Path, file: Option<&Path>) -> Result<Self> {
         let mut c = Command::new(exe);
         c.env("LOCALAPPDATA", profile)
             .env("RVISOR_BENCH_SESSION", std::process::id().to_string())
             .arg("--benchmark")
             .stdout(std::process::Stdio::null());
-        if let Some(m) = mode {
-            c.arg(format!("--{m}"));
-        }
         if let Some(f) = file {
             c.arg(f);
         }
@@ -325,9 +322,9 @@ fn measure(mode: &str, exes: &[PathBuf], root: &Path) -> Result<()> {
                 let photo = tmp.path().join("3.jpg");
                 independent(&copy, &fs::read(exe)?)?;
                 independent(&photo, &fs::read(&file)?)?;
-                Window::open(&copy, tmp.path(), Some(&photo), None)?
+                Window::open(&copy, tmp.path(), Some(&photo))?
             } else {
-                Window::open(exe, tmp.path(), Some(&file), None)?
+                Window::open(exe, tmp.path(), Some(&file))?
             };
             let ms = w.center(w.start, [66, 80, 42])?;
             if i > 0 || mode != "apertura" {
@@ -396,62 +393,13 @@ fn measure(mode: &str, exes: &[PathBuf], root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn prototype(profile: &Path, modes: &[String]) -> Result<()> {
-    let file = Path::new("prototipo/vendor/prueba ñ.mp4").canonicalize()?;
-    let exe = Path::new("prototipo/target/release/visor.exe");
-    let defaults = ["gl", "wid", "wid", "gl"].repeat(3);
-    let modes: Vec<_> = if modes.is_empty() {
-        defaults
-    } else {
-        modes.iter().map(|s| s.as_str()).collect()
-    };
-    for mode in modes {
-        ensure!(matches!(mode, "gl" | "wid"));
-        let w = Window::open(exe, profile, Some(&file), Some(mode))?;
-        let elapsed = w.at(w.start, 0.25, 0.5, [18, 223, 175])?;
-        pause(350);
-        let [r, g, b] = w.pixel(0.595, 0.5);
-        let overlay = b > 145 && r > 65 && g < 100 && b > r;
-        let mut times = Vec::new();
-        for (width, height) in [(640, 480), (960, 540), (720, 405)] {
-            let mut outer = RECT::default();
-            unsafe {
-                GetWindowRect(w.h, &mut outer);
-            }
-            let (x, y) = w.size();
-            let t = Instant::now();
-            unsafe {
-                SetWindowPos(
-                    w.h,
-                    null_mut(),
-                    120,
-                    120,
-                    width + outer.right - outer.left - x,
-                    height + outer.bottom - outer.top - y,
-                    SWP_NOACTIVATE | SWP_NOZORDER,
-                );
-            }
-            pause(40);
-            times.push(w.wait(t, || {
-                w.size() == (width, height)
-                    && w.pixel(0.25, 0.5)[1] > 200
-                    && w.pixel(0.98, 0.5)[1] > 200
-                    && (height != 480 || w.pixel(0.5, 0.03).iter().all(|&c| c < 30))
-            })?);
-        }
-        println!("{mode} {elapsed} ms superposición {overlay} tamaños {times:?}");
-    }
-    Ok(())
-}
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let handle = OpenMutexW(0x100000, 0, windows_sys::w!(r"Local\VisorRust.4257B1F0"));
         if !handle.is_null() {
             CloseHandle(handle);
-            if args.get(1).is_some_and(|p| p != "target/release/visor.exe")
-                && args.first().is_some_and(|s| s != "prototipo")
-            {
+            if args.get(1).is_some_and(|p| p != "target/release/visor.exe") {
                 bail!("Cerrá el visor antes de probar versiones anteriores");
             }
         }
@@ -471,11 +419,10 @@ pub fn run(args: &[String]) -> Result<()> {
     let green = [18, 223, 175];
     match mode {
         "apertura" | "frio" | "memoria" => measure(mode, &exes, profile)?,
-        "prototipo" => prototype(profile, &args[1..])?,
         "nuevos" => {
             for name in ["fixture.avif", "fixture.jxl", "preview.dng", "full.dng"] {
                 let path = Path::new("tests/muestras").join(name).canonicalize()?;
-                let w = Window::open(exe, profile, Some(&path), None)?;
+                let w = Window::open(exe, profile, Some(&path))?;
                 let t = if name.ends_with("dng") {
                     w.wait(w.start, || *w.pixel(0.5, 0.5).iter().max().unwrap() > 60)?
                 } else {
@@ -499,7 +446,7 @@ pub fn run(args: &[String]) -> Result<()> {
             let mut data = jpg.into_inner();
             data.splice(2..2,b"\xff\xe1\x00\x22Exif\0\0II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0".iter().copied());
             fs::write(&p, data)?;
-            let w = Window::open(exe, profile, Some(&p), None)?;
+            let w = Window::open(exe, profile, Some(&p))?;
             w.center(w.start, [221, 52, 75])?;
             pause(400);
             ensure!(
@@ -521,7 +468,7 @@ pub fn run(args: &[String]) -> Result<()> {
             };
             for ext in exts {
                 let path = video.with_extension(ext).canonicalize()?;
-                let w = Window::open(exe, profile, Some(&path), None)?;
+                let w = Window::open(exe, profile, Some(&path))?;
                 println!("{ext} {} ms", w.at(w.start, 0.38, 0.5, green)?);
                 if mode == "video" {
                     pause(300);
@@ -554,7 +501,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 &["Negro"][..]
             } {
                 fs::write(prefs.join("tema-ui.txt"), theme)?;
-                let w = Window::open(exe, profile, None, None)?;
+                let w = Window::open(exe, profile, None)?;
                 pause(700);
                 w.shot(&format!("inicio-{theme}"))?;
                 send(exe, profile, &path)?;
@@ -585,7 +532,6 @@ pub fn run(args: &[String]) -> Result<()> {
                 } else {
                     Some(&files[0])
                 },
-                None,
             )?;
             if mode == "alternar" {
                 w.center(w.start, [25, 120, 60])?;
@@ -638,7 +584,7 @@ pub fn run(args: &[String]) -> Result<()> {
             }
         }
         _ => bail!(
-            "Pruebas: fotos, nuevos, rutas, formatos, video, instancia, alternar, apertura, frio, memoria, temas, hud, glass, prototipo"
+            "Pruebas: fotos, nuevos, rutas, formatos, video, instancia, alternar, apertura, frio, memoria, temas, hud, glass"
         ),
     }
     Ok(())

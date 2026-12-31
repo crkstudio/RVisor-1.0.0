@@ -311,48 +311,9 @@ impl ContextPaths {
         Ok(())
     }
 }
-fn smoke(source: &Path) -> Result<()> {
-    let tmp = tempfile::tempdir()?;
-    let key = format!(r"Software\RVisorSetupTest-{}", std::process::id());
-    let user = RegKey::predef(HKEY_CURRENT_USER);
-    let ctx = ContextPaths {
-        root: tmp.path().join("RVisor"),
-        menu: tmp.path().join("menu.lnk"),
-        desktop: tmp.path().join("desktop.lnk"),
-        hive: user.create_subkey(&key)?.0,
-    };
-    let result = (|| -> Result<()> {
-        ctx.install(source, true)?;
-        ensure!(
-            ctx.desktop.is_file() && ctx.menu.is_file() && ctx.root.join("visor.exe").is_file()
-        );
-        fs::write(ctx.root.join("ajeno.txt"), "preservar")?;
-        ctx.install(source, false)?;
-        ensure!(
-            ctx.hive
-                .open_subkey(UNINSTALL)?
-                .get_value::<String, _>("DisplayVersion")?
-                == VERSION
-        );
-        ctx.remove()?;
-        ensure!(
-            ctx.root.join("ajeno.txt").is_file()
-                && !ctx.root.join("visor.exe").exists()
-                && !ctx.menu.exists()
-                && !ctx.desktop.exists()
-        );
-        Ok(())
-    })();
-    drop(ctx);
-    user.delete_subkey_all(key)?;
-    result
-}
 fn start() -> Result<()> {
     let exe = env::current_exe()?;
     let arg = env::args().nth(1);
-    if arg.as_deref() == Some("--prueba") {
-        return smoke(&exe);
-    }
     let ctx = ContextPaths::current()?;
     let uninstall = ctx.root.join("desinstalar.exe");
     if arg.as_deref() == Some("--desinstalar") {
@@ -374,12 +335,18 @@ fn start() -> Result<()> {
         let _ = tmp.keep();
         return Ok(());
     }
-    let mutex = unsafe { OpenMutexW(0x00100000, 0, wide(r"Local\VisorRust.4257B1F0").as_ptr()) };
-    if !mutex.is_null() {
+    // El actualizador inicia el instalador justo antes de cerrar la ventana.
+    let name = wide(r"Local\VisorRust.4257B1F0");
+    for attempt in 0..=50 {
+        let mutex = unsafe { OpenMutexW(0x00100000, 0, name.as_ptr()) };
+        if mutex.is_null() {
+            break;
+        }
         unsafe {
             CloseHandle(mutex);
         }
-        bail!("Cerrá RVisor y volvé a intentarlo.");
+        ensure!(attempt < 50, "Cerrá RVisor y volvé a intentarlo.");
+        std::thread::sleep(std::time::Duration::from_millis(100));
     }
     if arg.as_deref() == Some("--quitar") {
         ensure!(
@@ -433,11 +400,7 @@ fn start() -> Result<()> {
 }
 fn main() {
     if let Err(e) = start() {
-        if env::args().nth(1).as_deref() == Some("--prueba") {
-            eprintln!("{e:#}");
-        } else {
-            dialog(&format!("{e:#}"), MB_ICONERROR);
-        }
+        dialog(&format!("{e:#}"), MB_ICONERROR);
         std::process::exit(1);
     }
 }

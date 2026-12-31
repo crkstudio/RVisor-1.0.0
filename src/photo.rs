@@ -409,20 +409,4 @@ mod tests {
         }
         Ok(())
     }
-    #[test]
-    #[ignore = "medición manual con VISOR_MUESTRA"]
-    fn medir() -> Result<()> {
-        let p = std::env::var_os("VISOR_MUESTRA").context("Definí VISOR_MUESTRA")?;
-        let d = std::fs::read(p)?;
-        let mut samples = vec![];
-        for _ in 0..5 {
-            let start = std::time::Instant::now();
-            let out = decode(&d, [16384; 2])?;
-            samples.push(start.elapsed().as_micros());
-            println!("{} {:?}", out.meta.format, out.meta.size);
-        }
-        samples.sort();
-        println!("microsegundos {samples:?}");
-        Ok(())
-    }
 }

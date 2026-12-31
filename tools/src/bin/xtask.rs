@@ -50,7 +50,7 @@ fn logo() -> Result<()> {
     let svg = fs::read("marca/visor.svg")?;
     let tree = resvg::usvg::Tree::from_data(&svg, &Default::default())?;
     let mut frames = vec![];
-    for size in [16, 20, 24, 32, 40, 48, 64, 96, 128, 256, 512] {
+    for size in [16, 20, 24, 32, 40, 48, 64, 96, 128, 256] {
         let mut bitmap = resvg::tiny_skia::Pixmap::new(size, size).context("Icono")?;
         let scale = size as f32 / tree.size().width();
         resvg::render(
@@ -66,21 +66,21 @@ fn logo() -> Result<()> {
                 [c.red(), c.green(), c.blue(), c.alpha()]
             })
             .collect();
-        if size == 64 {
+        if size == 64 && fs::read("marca/visor.rgba").ok().as_ref() != Some(&pixels) {
             fs::write("marca/visor.rgba", &pixels)?;
         }
-        if size == 512 {
-            bitmap.save_png("marca/visor.png")?;
-        } else {
-            frames.push(IcoFrame::as_png(
-                &pixels,
-                size,
-                size,
-                image::ExtendedColorType::Rgba8,
-            )?);
-        }
+        frames.push(IcoFrame::as_png(
+            &pixels,
+            size,
+            size,
+            image::ExtendedColorType::Rgba8,
+        )?);
     }
-    IcoEncoder::new(File::create("marca/visor.ico")?).encode_images(&frames)?;
+    let mut icon = Vec::new();
+    IcoEncoder::new(&mut icon).encode_images(&frames)?;
+    if fs::read("marca/visor.ico").ok().as_ref() != Some(&icon) {
+        fs::write("marca/visor.ico", icon)?;
+    }
     Ok(())
 }
 const MPV: &str = "0CDEA144D82472C0FA7B74E6184D30CBEA123D2BCAD9F4F8DEC9BDED4FCCB62A";
@@ -108,7 +108,7 @@ fn latest(root: &Path, tail: &str) -> Result<PathBuf> {
         .pop()
         .with_context(|| format!("Falta {tail} bajo {}", root.display()))
 }
-fn prepare(prototype: bool) -> Result<()> {
+fn prepare() -> Result<()> {
     fs::create_dir_all("vendor")?;
     fetch(
         "vendor/mpv.7z",
@@ -177,13 +177,8 @@ fn prepare(prototype: bool) -> Result<()> {
     }
     let crt = latest(&vs.join("VC/Redist/MSVC"), "x64")?;
     fs::copy(latest(&crt, "vcruntime140.dll")?, "vendor/vcruntime140.dll")?;
-    let root = Path::new(if prototype { "prototipo" } else { "." });
-    if prototype {
-        fs::create_dir_all(root.join("vendor"))?;
-        fs::copy("vendor/mpv.lib", root.join("vendor/mpv.lib"))?;
-    }
     for profile in ["release", "debug"] {
-        let target = root.join("target").join(profile);
+        let target = Path::new("target").join(profile);
         fs::create_dir_all(&target)?;
         for dll in DLLS {
             fs::copy(Path::new("vendor").join(dll), target.join(dll))?;
@@ -282,12 +277,6 @@ fn licenses() -> Result<String> {
             }
         }
     }
-    for name in ["icons.txt", "inter.txt", "ibmplexmono.txt"] {
-        fs::copy(
-            Path::new("fonts").join(name),
-            Path::new("licencias").join(name),
-        )?;
-    }
     fs::write("licencias/Rust.txt", all.into_values().collect::<String>())?;
     version.context("Versión de Visor")
 }
@@ -301,9 +290,7 @@ fn add(zip: &mut ZipWriter<File>, path: &Path, name: &str) -> Result<()> {
         for e in files {
             let entry = e.file_name();
             let f = entry.to_string_lossy();
-            if !matches!(f.as_ref(), "target" | "vendor" | "__pycache__" | ".git")
-                && !f.ends_with(".log")
-            {
+            if !matches!(f.as_ref(), "target" | "vendor" | ".git") && !f.ends_with(".log") {
                 add(zip, &e.path(), &format!("{name}/{f}"))?;
             }
         }
@@ -348,9 +335,7 @@ fn package(sign: bool) -> Result<()> {
         "tools",
         ".cargo/config.toml",
         "licencias",
-        "tests",
-        "medidas",
-        "prototipo",
+        "tests/muestras",
         ".gitignore",
     ] {
         add(&mut zip, Path::new(f), f)?;
@@ -379,7 +364,6 @@ fn package(sign: bool) -> Result<()> {
     std::io::copy(&mut File::open(format!("dist/{portable}"))?, &mut out)?;
     out.sync_all()?;
     drop(out);
-    run(Command::new(format!("dist/{installer}")).arg("--prueba"))?;
     let mut files = vec![source, portable, installer];
     if sign {
         run(Command::new("cargo").args(["run", "--release", "--locked", "--example", "publicar"]))?;
@@ -405,7 +389,7 @@ fn main() -> Result<()> {
     env::set_current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap())?;
     let args = env::args().skip(1).collect::<Vec<_>>();
     match args.first().map(String::as_str) {
-        Some("preparar") => prepare(args.iter().any(|a| a == "--prototipo")),
+        Some("preparar") => prepare(),
         Some("logo") => logo(),
         Some("licencias") => licenses().map(drop),
         Some("empaquetar") => package(args.iter().any(|a| a == "--firmar")),
