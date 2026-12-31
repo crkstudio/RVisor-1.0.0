@@ -134,7 +134,7 @@ impl Theme {
         match self {
             Self::White => C::from_rgb(255, 248, 244),
             Self::Black => C::from_rgb(21, 19, 17),
-            Self::Glass => C::from_rgb(27, 39, 68),
+            Self::Glass => C::from_rgb(23, 24, 27),
             Self::Pink => C::from_rgb(255, 229, 239),
         }
     }
@@ -182,23 +182,7 @@ impl Theme {
         }
     }
     pub fn background(self, ui: &Ui) {
-        let r = ui.max_rect();
-        if self != Self::Glass {
-            ui.painter().rect_filled(r, 0, self.bg());
-            return;
-        }
-        let mut mesh = egui::Mesh::default();
-        for (pos, c) in [
-            (r.left_top(), [58, 118, 147]),
-            (r.right_top(), [31, 35, 67]),
-            (r.right_bottom(), [120, 90, 164]),
-            (r.left_bottom(), [15, 30, 57]),
-        ] {
-            mesh.colored_vertex(pos, C::from_rgb(c[0], c[1], c[2]));
-        }
-        mesh.add_triangle(0, 1, 2);
-        mesh.add_triangle(0, 2, 3);
-        ui.painter().add(mesh);
+        ui.painter().rect_filled(ui.max_rect(), 0, self.bg());
     }
 }
 #[derive(Default)]

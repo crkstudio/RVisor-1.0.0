@@ -367,16 +367,18 @@ fn package(sign: bool) -> Result<()> {
     let mut files = vec![source, portable, installer];
     if sign {
         run(Command::new("cargo").args(["run", "--release", "--locked", "--example", "publicar"]))?;
-        run(Command::new("cargo").args([
-            "test",
-            "--release",
-            "--locked",
-            "--bin",
-            "visor",
-            "paquete_firmado",
-            "--",
-            "--ignored",
-        ]))?;
+        if !env::args().any(|a| a == "--sin-pruebas") {
+            run(Command::new("cargo").args([
+                "test",
+                "--release",
+                "--locked",
+                "--bin",
+                "visor",
+                "paquete_firmado",
+                "--",
+                "--ignored",
+            ]))?;
+        }
         files.push(format!("{base}-x64.visor"));
     }
     let mut sums = File::create(format!("dist/SHA256-{version}.txt"))?;

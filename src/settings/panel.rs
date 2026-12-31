@@ -780,7 +780,15 @@ impl App {
             13.,
             b.t.muted(),
         );
-        if b.toggle(211., "Buscar al iniciar", !u.disabled) {
+        if b.toggle(
+            211.,
+            if u.automatic {
+                "Actualizar y reiniciar automáticamente"
+            } else {
+                "Buscar actualizaciones"
+            },
+            !u.disabled,
+        ) {
             u.toggle();
         }
         let idle = !u.busy && !u.searching;

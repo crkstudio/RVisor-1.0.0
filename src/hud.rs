@@ -176,6 +176,110 @@ fn click(ui: &Ui, r: Rect, id: &str) -> egui::Response {
     ui.interact(r, ui.scope_id().with(id), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
+fn resize_home(ui: &Ui, r: Rect) {
+    use egui::{CursorIcon as C, viewport::ResizeDirection as D};
+    let Some(pos) = ui.input(|i| i.pointer.hover_pos()) else {
+        return;
+    };
+    let (edge, cursor) = match (
+        pos.x < r.left() + 5.,
+        pos.x > r.right() - 5.,
+        pos.y < r.top() + 5.,
+        pos.y > r.bottom() - 5.,
+    ) {
+        (true, _, true, _) => (D::NorthWest, C::ResizeNwSe),
+        (true, _, _, true) => (D::SouthWest, C::ResizeNeSw),
+        (_, true, true, _) => (D::NorthEast, C::ResizeNeSw),
+        (_, true, _, true) => (D::SouthEast, C::ResizeNwSe),
+        (true, ..) => (D::West, C::ResizeHorizontal),
+        (_, true, ..) => (D::East, C::ResizeHorizontal),
+        (_, _, true, _) => (D::North, C::ResizeVertical),
+        (_, _, _, true) => (D::South, C::ResizeVertical),
+        _ => return,
+    };
+    ui.ctx().set_cursor_icon(cursor);
+    if ui.input(|i| i.pointer.primary_pressed()) {
+        ui.ctx().send_viewport_cmd(Cmd::BeginResize(edge));
+    }
+}
+
+fn caption(ui: &Ui, r: Rect, ink: Color, drag_end: f32) {
+    let maximized = ui.input(|i| i.viewport().maximized.unwrap_or(false));
+    let drag = ui.interact(
+        Rect::from_min_max(r.min + vec2(5., 5.), pos2(drag_end, r.top() + 48.)),
+        ui.scope_id().with("caption"),
+        Sense::click_and_drag(),
+    );
+    if drag.double_clicked() {
+        ui.ctx().send_viewport_cmd(Cmd::Maximized(!maximized));
+    } else if drag.drag_started_by(egui::PointerButton::Primary) {
+        ui.ctx().send_viewport_cmd(Cmd::StartDrag);
+    }
+    let p = ui.painter();
+    for (i, (name, action)) in [
+        ("Minimizar", Cmd::Minimized(true)),
+        (
+            if maximized { "Restaurar" } else { "Maximizar" },
+            Cmd::Maximized(!maximized),
+        ),
+        ("Cerrar", Cmd::Close),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let b = box_at(r.right() - 112. + 42. * i as f32, r.top() + 26., 40., 32.);
+        let res = click(ui, b, name).on_hover_text(name);
+        let red = i == 2 && res.hovered();
+        if res.hovered() {
+            p.rect_filled(
+                b,
+                8,
+                if red {
+                    Color::from_rgb(205, 44, 56)
+                } else {
+                    ink.gamma_multiply(0.11)
+                },
+            );
+        }
+        let stroke = Stroke::new(1.25, if red { Color::WHITE } else { ink });
+        let c = b.center();
+        let square = Rect::from_center_size(c, Vec2::splat(10.));
+        match i {
+            0 => {
+                p.line_segment([c - vec2(5., 0.), c + vec2(5., 0.)], stroke);
+            }
+            1 => {
+                let mut front = square;
+                if maximized {
+                    front =
+                        Rect::from_min_max(square.min + vec2(0., 2.5), square.max - vec2(2.5, 0.));
+                    p.line(
+                        vec![
+                            square.left_top() + vec2(2.5, 1.),
+                            square.left_top() + vec2(2.5, 0.),
+                            square.right_top(),
+                            square.right_bottom() - vec2(0., 2.5),
+                            square.right_bottom() - vec2(1., 2.5),
+                        ],
+                        stroke,
+                    );
+                }
+                p.rect_stroke(front, 1, stroke, egui::StrokeKind::Middle);
+            }
+            _ => {
+                p.line_segment([square.left_top(), square.right_bottom()], stroke);
+                p.line_segment([square.right_top(), square.left_bottom()], stroke);
+            }
+        }
+        if res.clicked() {
+            ui.ctx().send_viewport_cmd(action);
+        }
+    }
+    if !maximized {
+        resize_home(ui, r);
+    }
+}
+
 fn shadow(ui: &Ui, r: Rect, radius: u8) {
     ui.painter().add(
         egui::epaint::Shadow {
@@ -186,10 +290,6 @@ fn shadow(ui: &Ui, r: Rect, radius: u8) {
         }
         .as_shape(r, radius),
     );
-}
-fn panel(ui: &Ui, r: Rect, col: Color) {
-    shadow(ui, r, 12);
-    ui.painter().rect_filled(r, 12, col);
 }
 fn clock(t: f64) -> String {
     let n = t as u64;
@@ -381,7 +481,12 @@ impl App {
         let p = ui.painter();
         let t = self.settings.theme;
         let ink = t.ink();
-        let muted = t.muted();
+        let glass = t == settings::Theme::Glass;
+        let muted = if glass {
+            Color::from_rgb(199, 201, 207)
+        } else {
+            t.muted()
+        };
         let compact = r.height() < 420.;
         let narrow = r.width() < 590.;
         let w = (r.width() - 40.).min(672.);
@@ -403,19 +508,36 @@ impl App {
             ink,
         );
         egui::Image::new(&self.logo).paint_at(ui, box_at(30., 26., 26., 26.));
-        mono(ui, r.min + vec2(109., 26.), A::LEFT_CENTER, VERSION, muted);
+        if r.width() >= 400. {
+            mono(ui, r.min + vec2(109., 26.), A::LEFT_CENTER, VERSION, muted);
+        }
+        let gear = r.right() - if self.full { 34. } else { 168. };
+        let update = self
+            .settings
+            .update
+            .available()
+            .filter(|_| r.width() >= 540.)
+            .map(|v| format!("Actualizar a {v}"));
+        if !self.full {
+            caption(ui, r, ink, gear - if update.is_some() { 178. } else { 20. });
+            p.vline(
+                gear + 26.,
+                17.0..=35.0,
+                Stroke::new(1., ink.gamma_multiply(0.18)),
+            );
+        }
         if self.tool(
             ui,
-            box_at(r.right() - 34., 26., 36., 36.),
+            box_at(gear, 26., 36., 36.),
             "\u{e429}",
             "Configuración",
             false,
         ) {
             self.settings_page(0);
         }
-        if let Some(v) = self.settings.update.available() {
-            let b = box_at(r.right() - 135., 26., 146., 30.);
-            if self.tool(ui, b, &format!("Actualizar a {v}"), "Actualización", false) {
+        if let Some(v) = update {
+            let b = box_at(gear - 101., 26., 146., 30.);
+            if self.tool(ui, b, &v, "Actualización", false) {
                 self.settings_page(4);
             }
         }
@@ -478,15 +600,25 @@ impl App {
             let fg = if i == 0 { Color::WHITE } else { ink };
             let fill = if i == 0 {
                 if res.hovered() { COLORS[0] } else { PRIMARY }
+            } else if glass {
+                if res.hovered() {
+                    Color::from_rgb(54, 56, 62)
+                } else {
+                    Color::from_rgb(39, 41, 46)
+                }
             } else if res.hovered() {
                 t.high()
             } else {
                 t.surface()
             };
-            if i == 0 || res.hovered() {
-                panel(ui, b, fill);
-            } else {
-                self.floating(ui, b, fill);
+            p.rect_filled(b, 14, fill);
+            if i != 0 {
+                let edge = if res.hovered() {
+                    t.accent(self.hud.tint)
+                } else {
+                    ink.gamma_multiply(0.13)
+                };
+                p.rect_stroke(b, 14, Stroke::new(1., edge), egui::StrokeKind::Inside);
             }
             let pad = if narrow { 10. } else { 22. };
             glyph(

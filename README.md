@@ -1,6 +1,6 @@
 # RVisor · Visor para Windows x64
 
-Visor 1.13.1 permite abrir fotos y videos, convertir imágenes y descargar videos de publicaciones públicas.
+Visor 1.14.0 permite abrir fotos y videos, convertir imágenes y descargar videos de publicaciones públicas.
 
 [Descargar la última versión](https://github.com/crkstudio/RVisor-1.0.0/releases/latest) · [Historial de versiones](https://github.com/crkstudio/RVisor-1.0.0/releases)
 
@@ -18,7 +18,7 @@ Los tres enlaces de formatos adicionales abren los servicios externos en el nave
 
 ## Instalación y uso
 
-Ejecutá Visor-1.13.1-x64.exe. Se instala para tu usuario en %LOCALAPPDATA%\Programs\VisorRust y crea un acceso en Inicio. Al terminar podés abrir Configuración → Aplicaciones → Aplicaciones predeterminadas y elegir Visor para las extensiones que quieras. El instalador no establece valores UserChoice. Podés desinstalar desde Aplicaciones instaladas.
+Ejecutá Visor-1.14.0-x64.exe. Se instala para tu usuario en %LOCALAPPDATA%\Programs\VisorRust y crea un acceso en Inicio. Al terminar podés abrir Configuración → Aplicaciones → Aplicaciones predeterminadas y elegir Visor para las extensiones que quieras. El instalador no establece valores UserChoice. Podés desinstalar desde Aplicaciones instaladas.
 
 La edición portátil se usa extrayendo todo el ZIP a una carpeta y ejecutando visor.exe. Mantené las tres DLL al lado del ejecutable. Abrí una foto o video con Ctrl+O, arrastralo a la ventana o ejecutá visor.exe "C:\Fotos\vacaciones 1.jpg". Una segunda apertura reutiliza la ventana de la sesión. Ambas ediciones comparten volumen y registro. La desinstalación conserva las preferencias personales.
 
@@ -34,9 +34,9 @@ Ctrl + K o Ctrl + E abre Convertir. Usá la foto abierta o elegí otra. Elegí P
 
 ## Actualizaciones desde GitHub
 
-Al iniciar, RVisor consulta en segundo plano la última versión estable mediante el enlace público de GitHub Releases. Si falla, usa la API de GitHub como respaldo. Antes de instalar comprueba el tamaño, la versión y la firma del paquete. La consulta no envía nombres de archivos ni requiere una cuenta de GitHub. Si no hay conexión, el visor sigue funcionando sin mostrar avisos. Cuando hay una versión nueva, aparece un botón en el inicio.
+Al iniciar y cada cuatro horas, RVisor consulta la última versión estable en GitHub Releases. Si hay una nueva versión, descarga el paquete y valida su tamaño, versión y firma. Espera a que terminen las descargas y conversiones activas, se cierra, instala la actualización y vuelve a abrirse. La edición portátil oficial se actualiza en su propia carpeta y necesita permisos de escritura.
 
-En **Configuración → Actualizaciones** podés desactivar **Buscar al iniciar** o elegir **Buscar ahora**. Para actualizar, pulsá **Descargar Visor** y, una vez verificada la firma, **Cerrar Visor e instalar**. La aplicación nunca instala en segundo plano. Si usás la edición portátil, descargá el nuevo ZIP para mantener ese formato.
+En **Configuración → Actualizaciones** podés desactivar **Actualizar y reiniciar automáticamente**, buscar manualmente o elegir un archivo firmado .visor. Si ya habías desactivado las búsquedas automáticas, se conserva tu preferencia.
 
 Para publicar una nueva versión estable, actualizá Cargo.toml y Cargo.lock, generá el paquete con `cargo xtask empaquetar --firmar` y comprobá la firma con `cargo test --release --bin visor paquete_firmado -- --ignored`. Creá un borrador de GitHub Releases con la etiqueta `vX.Y.Z`, adjuntá `Visor-X.Y.Z-x64.visor`, el instalador, el ZIP portátil, las fuentes y las sumas. Publicá como última versión una vez completadas las cargas. Los forks deben cambiar el repositorio en src/update/github.rs y usar su propia clave de firma.
 

@@ -4,6 +4,76 @@ use eframe::{
     glow::{self, HasContext},
 };
 use std::sync::Arc;
+
+pub struct Chrome {
+    home: bool,
+    requested: Option<bool>,
+    acrylic: bool,
+}
+
+impl Chrome {
+    pub fn new(home: bool) -> Self {
+        Self {
+            home,
+            requested: None,
+            acrylic: false,
+        }
+    }
+
+    pub fn sync(
+        &mut self,
+        ui: &egui::Ui,
+        frame: &eframe::Frame,
+        home: bool,
+        enabled: bool,
+    ) -> bool {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use windows_sys::Win32::{Graphics::Dwm::*, UI::Controls::MARGINS};
+        if self.home != home {
+            self.home = home;
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::Decorations(!home));
+            ui.ctx().request_repaint();
+        }
+        if self.requested == Some(enabled) {
+            return self.acrylic;
+        }
+        let Ok(handle) = frame.window_handle() else {
+            return false;
+        };
+        let RawWindowHandle::Win32(win) = handle.as_raw() else {
+            return false;
+        };
+        let hwnd = win.hwnd.get() as _;
+        // El HWND pertenece al Frame y se usa únicamente durante esta llamada.
+        let set = |attr: i32, value: i32| unsafe {
+            DwmSetWindowAttribute(hwnd, attr as u32, std::ptr::from_ref(&value).cast(), 4) >= 0
+        };
+        self.requested = Some(enabled);
+        self.acrylic = false;
+        if enabled {
+            set(DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
+            let margins = MARGINS {
+                cxLeftWidth: -1,
+                cxRightWidth: -1,
+                cyTopHeight: -1,
+                cyBottomHeight: -1,
+            };
+            if set(DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW)
+                && unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) } >= 0
+            {
+                self.acrylic = true;
+                return true;
+            }
+        }
+        set(DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_AUTO);
+        unsafe {
+            DwmExtendFrameIntoClientArea(hwnd, &MARGINS::default());
+        }
+        false
+    }
+}
+
 // Solo se consulta en el hilo de preferencias. El visor no cambia la configuración del sistema.
 pub fn allowed() -> bool {
     use windows_sys::{

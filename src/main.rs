@@ -106,6 +106,7 @@ struct App {
     loader: cache::Loader,
     logo: egui::TextureHandle,
     glass: glass::Glass,
+    chrome: glass::Chrome,
     hud: hud::Hud,
     settings: settings::Settings,
     scale: f32,
@@ -239,7 +240,7 @@ impl App {
                 }
                 Event::Checking => self.settings.update.message = "Verificando la firma…".into(),
                 Event::Update(update::Status::Launched) => self.bus.1.send_viewport_cmd(Cmd::Close),
-                Event::Update(status) => self.settings.update.finish(status),
+                Event::Update(status) => self.settings.update.finish(status, &self.bus),
                 Event::GlassAllowed(enabled) => self.glass.solid = !enabled,
                 Event::Tint(t) => self.hud.tint = t % hud::COLORS.len(),
                 Event::Theme(t) => self.settings.theme = t,
@@ -488,6 +489,10 @@ impl App {
     }
 }
 impl eframe::App for App {
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
+        [0.; 4]
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         if self.settings.theme == settings::Theme::Glass
             && ui.input(|i| {
@@ -514,6 +519,9 @@ impl eframe::App for App {
             self.scan();
         }
         self.events();
+        self.settings
+            .update
+            .advance(&self.bus, self.settings.convert.busy || self.downloads.busy);
         if !self.settings.open && !self.downloads.open {
             self.keys(ui);
         }
@@ -525,8 +533,25 @@ impl eframe::App for App {
             };
         }
         let theme = self.settings.theme;
-        theme.background(ui);
-        if self.is_video && self.error.is_empty() {
+        let home = !self.settings.open && (self.path.is_none() || !self.error.is_empty());
+        let acrylic = self.chrome.sync(
+            ui,
+            frame,
+            home,
+            home && theme == settings::Theme::Glass && !self.glass.solid,
+        );
+        if acrylic {
+            ui.painter().rect_filled(
+                ui.max_rect(),
+                0,
+                egui::Color32::from_rgba_unmultiplied(16, 17, 20, 105),
+            );
+        } else {
+            theme.background(ui);
+        }
+        if home {
+            self.glass.bright = false;
+        } else if self.is_video && self.error.is_empty() {
             self.video.draw(
                 ui,
                 self.settings.options,
@@ -550,13 +575,14 @@ impl eframe::App for App {
         if self.settings.open {
             theme.background(ui);
             self.glass.bright = false;
-        } else if let Some(f) = &self.base {
+        } else if !home && let Some(f) = &self.base {
             self.glass.bright = f.bright;
         }
         self.glass.update(
             ui,
             frame,
-            theme == settings::Theme::Glass
+            !home
+                && theme == settings::Theme::Glass
                 && alpha > 0.
                 && (!self.hud.hidden || self.settings.open),
         );
@@ -566,7 +592,7 @@ impl eframe::App for App {
             }
             self.menu(ui);
         } else {
-            if self.path.is_none() || !self.error.is_empty() {
+            if home {
                 self.welcome(ui);
             } else {
                 self.overlay(ui, alpha);
@@ -611,6 +637,8 @@ fn run() -> Result<()> {
                 width: 64,
                 height: 64,
             })
+            .with_transparent(true)
+            .with_decorations(path.is_some())
             .with_inner_size([960., 600.])
             .with_min_inner_size([360., 220.])
             .with_drag_and_drop(true),
@@ -646,6 +674,7 @@ fn run() -> Result<()> {
                     egui::TextureOptions::LINEAR,
                 ),
                 glass: glass::Glass::default(),
+                chrome: glass::Chrome::new(path.is_none()),
                 hud: hud::Hud::new(),
                 settings: Default::default(),
                 scale: 1.,

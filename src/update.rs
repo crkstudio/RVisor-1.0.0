@@ -20,6 +20,8 @@ pub struct Updater {
     temp: Option<tempfile::TempPath>,
     pub message: String,
     pub ready: Option<(PathBuf, String)>,
+    pub automatic: bool,
+    next_search: Option<Instant>,
 }
 pub enum Status {
     Searched(Option<Option<github::Release>>, String),
@@ -30,6 +32,27 @@ pub enum Status {
     Launched,
 }
 impl Updater {
+    pub fn advance(&mut self, bus: &Bus, blocked: bool) {
+        if self.disabled || self.busy || self.searching {
+            return;
+        }
+        if self.automatic && self.temp.is_some() && self.ready.is_some() {
+            if blocked {
+                self.message = "Se instalará al terminar la tarea en curso.".into();
+            } else {
+                self.install(bus.clone());
+            }
+        } else if self.ready.is_none()
+            && let Some(at) = self.next_search
+        {
+            if at > Instant::now() {
+                bus.1
+                    .request_repaint_after(at.saturating_duration_since(Instant::now()));
+                return;
+            }
+            self.search(bus.clone(), false);
+        }
+    }
     pub fn choose(&mut self, bus: Bus) {
         self.ready = None;
         self.temp = None;
@@ -65,13 +88,17 @@ impl Updater {
             bus.send(Event::Update(status));
         });
     }
-    pub fn finish(&mut self, status: Status) {
+    pub fn finish(&mut self, status: Status, bus: &Bus) {
         self.busy = false;
         self.message = match status {
             Status::Searched(result, msg) => {
                 self.searching = false;
                 if let Some(release) = result {
                     self.release = release;
+                    if self.automatic && !self.disabled && self.release.is_some() {
+                        self.download(bus.clone());
+                        return;
+                    }
                 }
                 msg
             }
@@ -159,23 +186,50 @@ fn install(path: &Path, expected: &str) -> Result<()> {
     ensure!(v == expected, "Cambió el paquete");
     let dir = local().join("Actualizaciones");
     std::fs::create_dir_all(&dir)?;
-    let dest = dir.join(format!("Visor-{v}-{}.exe", std::process::id()));
-    let mut output = File::create_new(&dest)?;
+    let (mut output, dest) = tempfile::Builder::new()
+        .prefix(&format!("Visor-{v}-"))
+        .suffix(".exe")
+        .tempfile_in(&dir)?
+        .into_parts();
     std::io::copy(&mut package, &mut output)?;
     output.sync_all()?;
     drop(output);
     // Bloquear cambios desde la comprobación de la copia hasta crear el proceso.
-    let mut locked = File::options().read(true).share_mode(1).open(&dest)?;
+    let mut locked = File::options()
+        .read(true)
+        .share_mode(1)
+        .open(dest.as_ref() as &Path)?;
     package.rewind()?;
     let mut sig = [0; 64];
     package.read_exact(&mut sig)?;
     let header = format!("Visor-x64 {v}\n");
     verify(&digest::digest(header.as_bytes().chain(&mut locked))?, &sig)?;
-    std::process::Command::new(&dest)
-        .current_dir(&dir)
+    let mut cmd = std::process::Command::new(dest.as_os_str());
+    if let Some(mode) = distribution() {
+        cmd.arg("--actualizar").arg(mode);
+    }
+    cmd.current_dir(&dir)
         .spawn()
         .context("No se pudo iniciar el instalador")?;
+    let _ = dest.keep();
     Ok(())
+}
+
+// No convertir una copia de desarrollo en una instalación de Windows.
+fn distribution() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let root = exe.parent()?;
+    if !exe.file_name()?.eq_ignore_ascii_case("visor.exe") {
+        return None;
+    }
+    if root == local().parent()?.join("Programs/VisorRust")
+        || (root.join(format!("Visor-{VERSION}-fuentes.zip")).is_file()
+            && root.join("licencias").is_dir()
+            && root.join("README.md").is_file())
+    {
+        return Some(root.to_owned());
+    }
+    None
 }
 #[cfg(test)]
 mod tests {

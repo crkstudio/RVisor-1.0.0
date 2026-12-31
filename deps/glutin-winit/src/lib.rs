@@ -131,7 +131,12 @@ impl DisplayBuilder {
         // otherwise very limited OpenGL features will be supported.
         #[cfg(wgl_backend)]
         let template_builder = if let Some(raw_window_handle) = raw_window_handle {
-            template_builder.compatible_with_native_window(raw_window_handle)
+            // DWM composites the window using the RGBA buffer. WGL_TRANSPARENT_ARB
+            // requests a color key instead and can leave us with no pixel formats.
+            template_builder
+                .with_transparency(false)
+                .with_alpha_size(8)
+                .compatible_with_native_window(raw_window_handle)
         } else {
             template_builder
         };

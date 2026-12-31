@@ -152,6 +152,23 @@ fn fetch(release: &Release) -> Result<tempfile::TempPath> {
 
 impl Updater {
     pub fn start(&mut self, bus: Bus) {
+        if let Some(path) = std::env::var_os("RVISOR_INSTALLER").map(PathBuf::from)
+            && path.parent() == Some(local().join("Actualizaciones").as_path())
+            && path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with(&format!("Visor-{VERSION}-")) && n.ends_with(".exe"))
+        {
+            thread::spawn(move || {
+                for _ in 0..20 {
+                    thread::sleep(Duration::from_millis(250));
+                    if std::fs::remove_file(&path).is_ok() || !path.exists() {
+                        break;
+                    }
+                }
+            });
+        }
+        self.automatic = distribution().is_some();
         self.disabled = local().join("sin-actualizaciones").exists();
         if !self.disabled {
             self.search(bus, false);
@@ -166,6 +183,9 @@ impl Updater {
         };
         if result.is_ok() {
             self.disabled = !self.disabled;
+            if !self.disabled {
+                self.next_search = Some(Instant::now());
+            }
         } else {
             self.message = "No se pudo guardar la preferencia.".into();
         }
@@ -175,6 +195,9 @@ impl Updater {
             return;
         }
         self.searching = true;
+        let interval = Duration::from_secs(4 * 3600);
+        self.next_search = Some(Instant::now() + interval);
+        bus.1.request_repaint_after(interval);
         if manual {
             self.message = "Buscando en GitHub…".into();
         }

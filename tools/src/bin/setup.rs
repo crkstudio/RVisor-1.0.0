@@ -179,7 +179,7 @@ impl ContextPaths {
         }
         Ok(())
     }
-    fn install(&self, source: &Path, desktop: bool) -> Result<()> {
+    fn install(&self, source: &Path, desktop: bool, portable: bool) -> Result<()> {
         let mut zip = zip::ZipArchive::new(File::open(source)?)?;
         ensure!(
             zip.offset() > 0 && zip.len() < 512,
@@ -218,12 +218,14 @@ impl ContextPaths {
         ] {
             ensure!(stage.join(file).is_file(), "Falta {file}");
         }
-        io::copy(
-            &mut File::open(source)?.take(zip.offset()),
-            &mut File::create_new(stage.join("desinstalar.exe"))?,
-        )?;
-        fs::write(stage.join("archivos.json"), serde_json::to_vec(&names)?)?;
-        names.extend(["desinstalar.exe".into(), "archivos.json".into()]);
+        if !portable {
+            io::copy(
+                &mut File::open(source)?.take(zip.offset()),
+                &mut File::create_new(stage.join("desinstalar.exe"))?,
+            )?;
+            fs::write(stage.join("archivos.json"), serde_json::to_vec(&names)?)?;
+            names.extend(["desinstalar.exe".into(), "archivos.json".into()]);
+        }
         let mut replaced = Vec::new();
         let result = (|| -> Result<()> {
             for name in &names {
@@ -239,7 +241,11 @@ impl ContextPaths {
                 replaced.push(name);
                 fs::rename(stage.join(name), dest)?;
             }
-            self.register(desktop)
+            if portable {
+                Ok(())
+            } else {
+                self.register(desktop)
+            }
         })();
         if let Err(err) = result {
             let mut failed = false;
@@ -314,7 +320,7 @@ impl ContextPaths {
 fn start() -> Result<()> {
     let exe = env::current_exe()?;
     let arg = env::args().nth(1);
-    let ctx = ContextPaths::current()?;
+    let mut ctx = ContextPaths::current()?;
     let uninstall = ctx.root.join("desinstalar.exe");
     if arg.as_deref() == Some("--desinstalar") {
         ensure!(exe == uninstall, "Ruta de desinstalación incorrecta");
@@ -337,7 +343,7 @@ fn start() -> Result<()> {
     }
     // El actualizador inicia el instalador justo antes de cerrar la ventana.
     let name = wide(r"Local\VisorRust.4257B1F0");
-    for attempt in 0..=50 {
+    for attempt in 0..=300 {
         let mutex = unsafe { OpenMutexW(0x00100000, 0, name.as_ptr()) };
         if mutex.is_null() {
             break;
@@ -345,7 +351,7 @@ fn start() -> Result<()> {
         unsafe {
             CloseHandle(mutex);
         }
-        ensure!(attempt < 50, "Cerrá RVisor y volvé a intentarlo.");
+        ensure!(attempt < 300, "Cerrá RVisor y volvé a intentarlo.");
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     if arg.as_deref() == Some("--quitar") {
@@ -362,6 +368,37 @@ fn start() -> Result<()> {
         ctx.remove()?;
         notify();
         dialog("Se desinstaló RVisor.", MB_OK | MB_ICONINFORMATION);
+        return Ok(());
+    }
+    if arg.as_deref() == Some("--actualizar") {
+        let root = PathBuf::from(env::args_os().nth(2).context("Falta la ruta de RVisor")?);
+        let portable = root != ctx.root;
+        ensure!(
+            root.is_absolute() && root.join("visor.exe").is_file(),
+            "Instalación no encontrada"
+        );
+        if portable {
+            ensure!(
+                root.join("licencias").is_dir()
+                    && root.join("README.md").is_file()
+                    && !root.join("desinstalar.exe").exists()
+                    && fs::read_dir(&root)?.flatten().any(|entry| {
+                        let name = entry.file_name();
+                        let name = name.to_string_lossy();
+                        name.starts_with("Visor-") && name.ends_with("-fuentes.zip")
+                    }),
+                "Carpeta portátil inválida"
+            );
+            ctx.root = root;
+        }
+        ctx.install(&exe, ctx.desktop.exists(), portable)?;
+        if !portable {
+            notify();
+        }
+        Command::new(ctx.root.join("visor.exe"))
+            .current_dir(&ctx.root)
+            .env("RVISOR_INSTALLER", &exe)
+            .spawn()?;
         return Ok(());
     }
     ensure!(arg.is_none(), "Opción no admitida");
@@ -385,7 +422,7 @@ fn start() -> Result<()> {
             "¿Crear un acceso directo en el escritorio?",
             MB_YESNO | MB_ICONQUESTION,
         ) == IDYES;
-    ctx.install(&exe, desktop)?;
+    ctx.install(&exe, desktop, false)?;
     notify();
     if dialog(
         "RVisor está listo. ¿Abrir ahora?",
