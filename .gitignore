@@ -1,0 +1,5 @@
+target/
+/vendor/
+*.log
+/dist/
+__pycache__/

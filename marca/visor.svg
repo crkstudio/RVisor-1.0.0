@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="1024" height="1024">
+  <title>Visor</title>
+  <defs>
+    <filter id="halo" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+    <path id="r" fill="#fff" fill-rule="evenodd" d="
+      M196 118 H306 C376 118 408 158 396 211
+      C388 248 362 271 320 284
+      C350 302 339 363 376 361
+      Q385 361 379 371 C366 392 345 400 321 397
+      C260 391 285 291 232 290
+      L221 343 C218 358 243 372 239 384
+      Q237 392 228 392 H124 Q113 392 116 382
+      C119 370 147 363 151 343 L187 171
+      C191 152 169 143 174 128 Q177 118 196 118 Z
+      M266 173 Q267 165 274 170 L332 209 Q340 215 330 219
+      L258 245 Q249 248 251 239 Z"/>
+  </defs>
+  <rect width="512" height="512" rx="90" fill="#000"/>
+  <use href="#r" filter="url(#halo)" opacity=".8"/>
+  <use href="#r"/>
+</svg>

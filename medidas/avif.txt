@@ -1,0 +1,28 @@
+    Blocking waiting for file lock on build directory
+   Compiling image v0.25.10
+   Compiling eframe v0.38.1
+   Compiling jxl-oxide v0.12.6
+   Compiling visor v1.1.0 (C:\Program Files\rust)
+    Finished `release` profile [optimized] target(s) in 45.66s
+     Running unittests src\main.rs (target\release\build\visor/44a35b3e92cfd0ef\out\visor-44a35b3e92cfd0ef.exe)
+
+running 10 tests
+test args::tests::argumentos ... ok
+test cache::tests::lru ... ok
+test args::tests::orden ... ok
+test instance::tests::valida_pipe ... ok
+test photo::tests::corruptos ... ok
+test photo::tests::por_contenido ... ok
+test video::tests::mp4_corrupto_devuelve_error ... ok
+test photo::avif::avif_real ... ok
+AVIF [1920, 1080]
+AVIF [1920, 1080]
+test photo::jxl::jxl_real ... ok
+AVIF [1920, 1080]
+AVIF [1920, 1080]
+AVIF [1920, 1080]
+microsegundos [150009, 151125, 151316, 152937, 159353]
+test photo::tests::medir ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.77s
+

@@ -1,0 +1,26 @@
+   Compiling visor v1.1.0 (C:\Program Files\rust)
+    Finished `release` profile [optimized] target(s) in 9.94s
+     Running unittests src\main.rs (target\release\build\visor/d6cb445d66bccb73\out\visor-d6cb445d66bccb73.exe)
+
+running 12 tests
+test args::tests::argumentos ... ok
+test cache::tests::lru ... ok
+test instance::tests::valida_pipe ... ok
+test args::tests::orden ... ok
+test photo::tests::corruptos ... ok
+test photo::avif::alpha_real ... ok
+test photo::tests::por_contenido ... ok
+test video::tests::mp4_corrupto_devuelve_error ... ok
+RAW [640, 480]
+RAW [640, 480]
+test photo::raw::dng ... ok
+RAW [640, 480]
+RAW [640, 480]
+test photo::jxl::jxl_real ... ok
+RAW [640, 480]
+microsegundos [11172, 13834, 15216, 16218, 101872]
+test photo::tests::medir ... ok
+test photo::avif::avif_real ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+

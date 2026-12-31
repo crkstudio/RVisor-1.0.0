@@ -1,0 +1,12 @@
+gl 366 True (107, 50, 196) ['130', '128', '167'] pausa+reanudar Visor · PlaybackRestart 306 ms | nvdec | libmpv | 1920x1080
+wid 579 False (0, 15, 255) ['56', '72', '52'] cubierto Visor · PlaybackRestart 545 ms | d3d11va | gpu | 1920x1080
+wid 564 False (0, 15, 255) ['77', '50', '50'] cubierto Visor · PlaybackRestart 539 ms | d3d11va | gpu | 1920x1080
+gl 367 True (107, 50, 196) ['127', '128', '167'] pausa+reanudar Visor · PlaybackRestart 296 ms | nvdec | libmpv | 1920x1080
+gl 359 True (107, 50, 196) ['64', '127', '128'] pausa+reanudar Visor · PlaybackRestart 294 ms | nvdec | libmpv | 1920x1080
+wid 578 False (0, 15, 255) ['56', '72', '52'] cubierto Visor · PlaybackRestart 543 ms | d3d11va | gpu | 1920x1080
+wid 608 False (0, 15, 255) ['55', '72', '51'] cubierto Visor · PlaybackRestart 577 ms | d3d11va | gpu | 1920x1080
+gl 358 True (107, 50, 196) ['129', '127', '133'] pausa+reanudar Visor · PlaybackRestart 296 ms | nvdec | libmpv | 1920x1080
+gl 372 True (107, 50, 196) ['140', '128', '133'] pausa+reanudar Visor · PlaybackRestart 299 ms | nvdec | libmpv | 1920x1080
+wid 563 False (0, 15, 255) ['56', '71', '50'] cubierto Visor · PlaybackRestart 535 ms | d3d11va | gpu | 1920x1080
+wid 562 False (0, 15, 255) ['77', '50', '50'] cubierto Visor · PlaybackRestart 537 ms | d3d11va | gpu | 1920x1080
+gl 351 True (107, 50, 196) ['125', '161', '133'] pausa+reanudar Visor · PlaybackRestart 296 ms | nvdec | libmpv | 1920x1080

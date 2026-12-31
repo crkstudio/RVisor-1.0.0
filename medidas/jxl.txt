@@ -1,0 +1,79 @@
+    Updating crates.io index
+     Locking 16 packages to highest Rust 1.101.0 compatible versions
+      Adding alloc-no-stdlib v2.0.4
+      Adding alloc-stdlib v0.2.4
+      Adding brotli-decompressor v5.0.3
+      Adding jxl-bitstream v1.1.0
+      Adding jxl-coding v1.0.1
+      Adding jxl-color v0.11.0
+      Adding jxl-frame v0.13.3
+      Adding jxl-grid v0.6.2
+      Adding jxl-image v0.13.0
+      Adding jxl-jbr v0.2.1
+      Adding jxl-modular v0.11.3
+      Adding jxl-oxide v0.12.6
+      Adding jxl-oxide-common v1.0.0
+      Adding jxl-render v0.12.4
+      Adding jxl-threadpool v1.0.0
+      Adding jxl-vardct v0.11.1
+ Downloading crates ...
+  Downloaded alloc-no-stdlib v2.0.4
+  Downloaded alloc-stdlib v0.2.4
+  Downloaded jxl-bitstream v1.1.0
+  Downloaded jxl-oxide-common v1.0.0
+  Downloaded jxl-threadpool v1.0.0
+  Downloaded jxl-image v0.13.0
+  Downloaded jxl-vardct v0.11.1
+  Downloaded jxl-color v0.11.0
+  Downloaded jxl-grid v0.6.2
+  Downloaded jxl-jbr v0.2.1
+  Downloaded jxl-coding v1.0.1
+  Downloaded jxl-frame v0.13.3
+  Downloaded jxl-modular v0.11.3
+  Downloaded jxl-render v0.12.4
+  Downloaded brotli-decompressor v5.0.3
+   Compiling tracing-core v0.1.37
+   Compiling alloc-no-stdlib v2.0.4
+   Compiling visor v1.1.0 (C:\Program Files\rust)
+   Compiling alloc-stdlib v0.2.4
+   Compiling brotli-decompressor v5.0.3
+   Compiling tracing v0.1.45
+   Compiling jxl-bitstream v1.1.0
+   Compiling jxl-grid v0.6.2
+   Compiling jxl-threadpool v1.0.0
+   Compiling winit v0.30.13
+   Compiling jxl-oxide-common v1.0.0
+   Compiling jxl-coding v1.0.1
+   Compiling jxl-image v0.13.0
+   Compiling jxl-modular v0.11.3
+   Compiling jxl-color v0.11.0
+   Compiling jxl-vardct v0.11.1
+   Compiling jxl-frame v0.13.3
+   Compiling egui-winit v0.38.1
+   Compiling glutin-winit v0.5.0
+   Compiling eframe v0.38.1
+   Compiling jxl-jbr v0.2.1
+   Compiling jxl-render v0.12.4
+   Compiling jxl-oxide v0.12.6
+    Finished `release` profile [optimized] target(s) in 40.24s
+     Running unittests src\main.rs (target\release\build\visor/b789df01da07267a\out\visor-b789df01da07267a.exe)
+
+running 9 tests
+test args::tests::argumentos ... ok
+test cache::tests::lru ... ok
+test instance::tests::valida_pipe ... ok
+test args::tests::orden ... ok
+test photo::tests::corruptos ... ok
+test photo::tests::por_contenido ... ok
+test video::tests::mp4_corrupto_devuelve_error ... ok
+JPEG XL [1920, 1080]
+test photo::jxl::jxl_real ... ok
+JPEG XL [1920, 1080]
+JPEG XL [1920, 1080]
+JPEG XL [1920, 1080]
+JPEG XL [1920, 1080]
+microsegundos [313988, 314708, 316154, 317133, 319262]
+test photo::tests::medir ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.58s
+
