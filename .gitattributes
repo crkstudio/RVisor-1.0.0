@@ -1,0 +1,2 @@
+# El shader de HyperGlass se conserva como recurso grafico del visor.
+src/hyperglass.frag linguist-detectable=false
