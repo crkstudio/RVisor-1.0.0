@@ -1,13 +1,18 @@
 use super::*;
-const TABS: [&str; 5] = [
-    "Apariencia",
-    "Controles",
-    "Convertir",
+const TABS: [&str; 7] = [
+    "General y HUD",
+    "Reproducción de video",
+    "Convertir imagen",
     "Windows",
-    "Actualizar",
+    "Actualizaciones",
+    "Imagen y color",
+    "Atajos de teclado",
 ];
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Options {
+    pub system: bool,
+    pub resize: bool,
+    pub confirm: bool,
     pub arrows: bool,
     pub resolution: bool,
     delay: usize,
@@ -18,6 +23,9 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
+            system: false,
+            resize: false,
+            confirm: true,
             arrows: true,
             resolution: true,
             delay: 1,
@@ -36,13 +44,24 @@ impl Options {
         else {
             return Self::default();
         };
-        let [a, r, d, z, k, v] = v[..] else {
+        let [a, r, d, z, k, v, ref extra @ ..] = v[..] else {
             return Self::default();
         };
-        if a > 1 || r > 1 || d > 3 || z > 2 || k > 2 || v > 2 {
+        if !matches!(extra.len(), 0 | 3)
+            || extra.iter().any(|v| *v > 1)
+            || a > 1
+            || r > 1
+            || d > 3
+            || z > 2
+            || k > 2
+            || v > 2
+        {
             return Self::default();
         }
         Self {
+            system: extra.first() == Some(&1),
+            resize: extra.get(1) == Some(&1),
+            confirm: extra.get(2) != Some(&0),
             arrows: a != 0,
             resolution: r != 0,
             delay: d,
@@ -53,8 +72,16 @@ impl Options {
     }
     fn save(self) -> String {
         format!(
-            "controles={} {} {} {} {} {}",
-            self.arrows as u8, self.resolution as u8, self.delay, self.zoom, self.skip, self.step
+            "controles={} {} {} {} {} {} {} {} {}",
+            self.arrows as u8,
+            self.resolution as u8,
+            self.delay,
+            self.zoom,
+            self.skip,
+            self.step,
+            self.system as u8,
+            self.resize as u8,
+            self.confirm as u8
         )
     }
     pub fn seconds(self) -> u64 {
@@ -68,51 +95,6 @@ impl Options {
     }
     pub fn volume(self) -> i32 {
         [2, 5, 10][self.step]
-    }
-}
-fn icon(ui: &Ui, c: Pos2, i: usize, col: C) {
-    let p = ui.painter();
-    let s = Stroke::new(1.65, col);
-    let line = |points: &[(f32, f32)]| {
-        p.add(egui::Shape::line(
-            points.iter().map(|&(x, y)| c + vec2(x, y)).collect(),
-            s,
-        ));
-    };
-    match i {
-        0 => {
-            p.circle_stroke(c, 8., s);
-            for (x, y) in [(-4., 0.), (0., -4.), (4., 0.)] {
-                p.circle_filled(c + vec2(x, y), 1.45, col);
-            }
-            line(&[(0., 8.), (0., 4.), (5., 4.)]);
-        }
-        1 => {
-            for (y, x) in [(-5., -3.), (1., 4.), (7., -1.)] {
-                p.line_segment([c + vec2(-8., y), c + vec2(8., y)], s);
-                p.circle_filled(c + vec2(x, y), 2.3, col);
-            }
-        }
-        2 => {
-            line(&[(-8., -4.), (8., -4.), (4., -8.)]);
-            line(&[(8., 4.), (-8., 4.), (-4., 8.)]);
-        }
-        3 => {
-            for x in [-4.5, 4.5] {
-                for y in [-4.5, 4.5] {
-                    p.rect_filled(
-                        Rect::from_center_size(c + vec2(x, y), Vec2::splat(7.)),
-                        1.,
-                        col,
-                    );
-                }
-            }
-        }
-        _ => {
-            p.circle_stroke(c, 9., s);
-            line(&[(0., -5.), (0., 4.)]);
-            line(&[(-4., 0.), (0., 4.), (4., 0.)]);
-        }
     }
 }
 struct Body<'a> {
@@ -164,7 +146,7 @@ impl Body<'_> {
             self.t.ink().gamma_multiply(if hot { 0.16 } else { 0.08 })
         };
         let ink = if primary && enabled {
-            self.t.bg()
+            C::WHITE
         } else if enabled {
             self.t.ink()
         } else {
@@ -179,7 +161,7 @@ impl Body<'_> {
                 1.,
             );
         } else {
-            self.ui.painter().rect_filled(r, 11., fill);
+            self.ui.painter().rect_filled(r, 8., fill);
         }
         self.ui.painter().text(
             r.center(),
@@ -208,13 +190,13 @@ impl Body<'_> {
         p.circle_filled(
             switch.center() + vec2(if on { 9. } else { -9. }, 0.),
             if res.hovered() { 10. } else { 9. },
-            if on { self.t.bg() } else { C::WHITE },
+            if on { C::WHITE } else { C::WHITE },
         );
         res.clicked()
     }
     fn segments(&self, r: Rect, id: &str, names: &[&str], idx: &mut usize) {
         let p = self.ui.painter();
-        p.rect_filled(r, 11., self.t.ink().gamma_multiply(0.065));
+        p.rect_filled(r, 8., self.t.ink().gamma_multiply(0.065));
         let w = (r.width() - 6.) / names.len() as f32;
         for (i, name) in names.iter().enumerate() {
             let b = Rect::from_min_size(
@@ -230,7 +212,7 @@ impl Body<'_> {
                     b,
                     8.,
                     if i == *idx {
-                        self.a.gamma_multiply(0.18)
+                        self.a
                     } else {
                         self.t.ink().gamma_multiply(0.08)
                     },
@@ -241,7 +223,7 @@ impl Body<'_> {
                 egui::Align2::CENTER_CENTER,
                 *name,
                 egui::FontId::proportional(if w < 55. { 11. } else { 13. }),
-                if i == *idx { self.a } else { self.t.ink() },
+                if i == *idx { C::WHITE } else { self.t.ink() },
             );
         }
     }
@@ -269,249 +251,389 @@ impl Body<'_> {
     }
 }
 impl App {
-    pub fn menu(&mut self, ui: &Ui) {
-        let t = self.panel_theme();
-        let ink = t.ink();
-        let accent = t.accent(self.hud.tint);
-        let w = (ui.max_rect().width() - 56.).clamp(290., 686.);
-        let wide = w >= 548.;
-        let side = if wide { 174. } else { 0. };
-        let top: f32 = if wide { 0. } else { 54. };
-        let mut close = false;
-        let fill = match t {
-            _ if self.glass.layer.is_some() => C::TRANSPARENT,
-            Theme::Black => C::from_rgb(24, 25, 30),
-            _ => t.surface(),
-        };
-        let modal = egui::Modal::new(egui::Id::unique("ajustes"))
-            .frame(
-                egui::Frame::new()
-                    .corner_radius(if self.glass.layer.is_some() { 30. } else { 24. })
-                    .fill(fill)
-                    .stroke(Stroke::new(1., t.edge()))
-                    .inner_margin(16),
-            )
-            .backdrop_color(C::from_black_alpha(125))
-            .show(ui.ctx(), |ui| {
-                ui.set_width(w);
-                ui.set_height((426. + top).min((ui.ctx().content_rect().height() - 52.).max(135.)));
-                let slot = self
-                    .glass
-                    .layer
-                    .map(|l| (l, ui.painter().add(egui::Shape::Noop)));
-                egui::ScrollArea::vertical()
-                    .max_height((ui.ctx().content_rect().height() - 52.).max(135.))
-                    .show(ui, |ui| {
-                        let (r, _) = ui.allocate_exact_size(vec2(w, 426. + top), Sense::hover());
-                        let p = ui.painter();
-                        let at = |x, y| r.min + vec2(x, y);
-                        if wide {
-                            let rail = Rect::from_min_size(r.min, vec2(side, 426.));
-                            p.rect_filled(rail, 17., ink.gamma_multiply(0.04));
-                            gear(ui, at(26., 30.), accent);
-                            text(ui, at(47., 30.), "Ajustes", 20., ink);
-                            text(
-                                ui,
-                                at(20., 398.),
-                                concat!("Visor   /   ", env!("CARGO_PKG_VERSION")),
-                                13.,
-                                t.muted(),
-                            );
-                        }
-                        for (i, name) in TABS.iter().enumerate() {
-                            let b = if wide {
-                                Rect::from_min_size(
-                                    at(8., 68. + i as f32 * 47.),
-                                    vec2(side - 16., 41.),
-                                )
-                            } else {
-                                Rect::from_min_size(
-                                    at(i as f32 * w / 5., 0.),
-                                    vec2(w / 5. - 3., 40.),
-                                )
-                            };
-                            let res = button(ui, &format!("tab{i}"), b).on_hover_text(*name);
-                            if res.clicked() {
-                                self.settings.tab = i;
-                            }
-                            let active = self.settings.tab == i;
-                            let col = if active { accent } else { t.muted() };
-                            if active || res.hovered() {
-                                p.rect_filled(
-                                    b,
-                                    11.,
-                                    if active {
-                                        accent.gamma_multiply(0.14)
-                                    } else {
-                                        ink.gamma_multiply(0.06)
-                                    },
-                                );
-                            }
-                            icon(
-                                ui,
-                                if wide {
-                                    b.left_center() + vec2(20., 0.)
-                                } else {
-                                    b.center()
-                                },
-                                i,
-                                col,
-                            );
-                            if wide {
-                                text(ui, b.left_center() + vec2(41., 0.), name, 15., col);
-                            }
-                        }
-                        let tab = self.settings.tab;
-                        let left = if wide { side + 27. } else { 6. };
-                        let body = Body {
-                            glass: self.glass.layer.is_some(),
-                            ui,
-                            r: Rect::from_min_max(at(left, top), r.right_bottom() - vec2(9., 0.)),
-                            t,
-                            a: accent,
-                        };
-                        let x = body.at(body.w() - 14., 25.);
-                        let res = button(ui, "cerrar", Rect::from_center_size(x, Vec2::splat(32.)));
-                        if res.clicked() {
-                            close = true;
-                        }
-                        p.circle_filled(
-                            x,
-                            15.,
-                            ink.gamma_multiply(if res.hovered() { 0.16 } else { 0.07 }),
-                        );
-                        for dy in [-4.5, 4.5] {
-                            let d = vec2(4.5, dy);
-                            p.line_segment([x - d, x + d], Stroke::new(1.6, ink));
-                        }
-                        text(
-                            ui,
-                            body.at(0., 24.),
-                            [
-                                "Apariencia",
-                                "Controles",
-                                "Convertir imagen",
-                                "Windows",
-                                "Actualizaciones",
-                            ][tab],
-                            23.,
-                            ink,
-                        );
-                        body.hint(
-                            54.,
-                            [
-                                "Personalizá el visor a tu gusto.",
-                                "Ajustá la navegación y la reproducción.",
-                                "Guardá una copia sin modificar el original.",
-                                "Preferencias de tu cuenta de Windows.",
-                                "Actualizaciones firmadas de GitHub o de un archivo.",
-                            ][tab],
-                        );
-                        body.rule(78.);
-                        let before = self.settings.options;
-                        match tab {
-                            0 => self.appearance(&body),
-                            1 => self.controls(&body),
-                            2 => self.conversion(&body),
-                            3 => self.windows(&body),
-                            _ => self.updates(&body),
-                        }
-                        if self.settings.options != before {
-                            let _ = self.log.send(self.settings.options.save());
-                        }
-                        if !self.settings.error.is_empty() {
-                            body.hint(414., &self.settings.error);
-                        }
-                    });
-                if let Some((l, s)) = slot {
-                    ui.painter()
-                        .set(s, l.shape(ui.min_rect().expand(16.), 30., 1.));
+    pub fn menu(&mut self, ui: &mut Ui) {
+        let t = self.settings.theme;
+        let mut back = ui.input(|i| i.key_pressed(Key::Escape));
+        let mut save = false;
+        let mut draft =
+            self.settings
+                .draft
+                .take()
+                .unwrap_or((self.settings.options, t, self.hud.tint));
+        let v = ui.max_rect();
+        let p = ui.painter();
+        let top = Rect::from_min_size(v.min, vec2(v.width(), 48.));
+        p.rect_filled(top, 0, t.low());
+        let b = Rect::from_min_size(v.min + vec2(20., 10.), vec2(128., 28.));
+        let res = button(ui, "volver", b);
+        p.rect_filled(b, 8, if res.hovered() { t.surface() } else { t.high() });
+        hud::glyph(
+            ui,
+            b.left_center() + vec2(18., 0.),
+            "\u{e5c4}",
+            16.,
+            t.ink(),
+        );
+        text(
+            ui,
+            b.left_center() + vec2(34., 0.),
+            "Volver al visor",
+            13.,
+            t.ink(),
+        );
+        back |= res.clicked();
+        text(ui, v.min + vec2(161., 24.), "/", 14., t.muted());
+        text(ui, v.min + vec2(180., 24.), "Configuración", 15., t.ink());
+        if v.width() > 470. {
+            p.text(
+                top.right_center() - vec2(20., 0.),
+                egui::Align2::RIGHT_CENTER,
+                concat!("RVisor  v", env!("CARGO_PKG_VERSION")),
+                egui::FontId::monospace(12.),
+                t.muted(),
+            );
+        }
+        ui.add_space(48.);
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            let wide = v.width() >= 810.;
+            let width = (v.width() - if wide { 64. } else { 28. }).min(960.);
+            let side = if wide { (width * 0.31).min(298.) } else { 0. };
+            let gap = if wide { 32. } else { 0. };
+            let top = if wide { 32. } else { 68. };
+            let left = (v.width() - width) * 0.5;
+            let origin = ui.cursor().min + vec2(left, 0.);
+            let rail = Rect::from_min_size(
+                origin + vec2(0., if wide { 32. } else { 10. }),
+                if wide {
+                    vec2(side, 282.)
+                } else {
+                    vec2(width, 48.)
+                },
+            );
+            let p = ui.painter();
+            p.rect_filled(rail, 12, t.low());
+            for (index, i) in [0, 1, 5, 6, 2, 3, 4].into_iter().enumerate() {
+                let bw = if wide { side - 16. } else { (width - 16.) / 7. };
+                let b = Rect::from_min_size(
+                    rail.min
+                        + vec2(8., 8.)
+                        + if wide {
+                            vec2(0., index as f32 * 38.)
+                        } else {
+                            vec2(index as f32 * bw, 0.)
+                        },
+                    vec2(bw, 34.),
+                );
+                let res = button(ui, TABS[i], b).on_hover_text(TABS[i]);
+                if res.clicked() {
+                    self.settings.tab = i;
                 }
-            });
-        if close || modal.should_close() {
+                let active = self.settings.tab == i;
+                if active || res.hovered() {
+                    p.rect_filled(b, 8, t.high());
+                }
+                hud::glyph(
+                    ui,
+                    if wide {
+                        b.left_center() + vec2(19., 0.)
+                    } else {
+                        b.center()
+                    },
+                    [
+                        "\u{e429}", "\u{e02c}", "\u{e8d4}", "\u{e30a}", "\u{e2c4}", "\u{e40a}",
+                        "\u{e312}",
+                    ][i],
+                    16.,
+                    if active { t.accent(draft.2) } else { t.muted() },
+                );
+                if wide {
+                    text(
+                        ui,
+                        b.left_center() + vec2(38., 0.),
+                        TABS[i],
+                        13.,
+                        if active { t.ink() } else { t.muted() },
+                    );
+                }
+            }
+            let tab = self.settings.tab;
+            let h = match tab {
+                0 => 338.,
+                1 => 240.,
+                5 => 370.,
+                6 => 382.,
+                _ => 444.,
+            };
+            let card =
+                Rect::from_min_size(origin + vec2(side + gap, top), vec2(width - side - gap, h));
+            p.rect_filled(card, 12, t.surface());
+            let pad = if card.width() < 440. { 14. } else { 24. };
+            let b = Body {
+                glass: false,
+                ui,
+                r: card.shrink2(vec2(pad, 10.)),
+                t,
+                a: if draft.2 == 0 {
+                    hud::PRIMARY
+                } else {
+                    let c = t.accent(draft.2);
+                    if t == Theme::Black {
+                        c.gamma_multiply(0.56)
+                    } else {
+                        c
+                    }
+                },
+            };
+            hud::bold(
+                ui,
+                b.at(0., 24.),
+                egui::Align2::LEFT_CENTER,
+                [
+                    "Apariencia y lienzo",
+                    "Reproducción de video",
+                    "Convertir imagen",
+                    "Windows",
+                    "Actualizaciones",
+                    "Imagen y color",
+                    "Atajos de teclado",
+                ][tab],
+                16.,
+                t.ink(),
+            );
+            let o = &mut draft.0;
+            match tab {
+                0 => {
+                    let w = b.w();
+                    let themes = [Theme::Black, Theme::White];
+                    let mut idx = if o.system {
+                        2
+                    } else {
+                        themes.iter().position(|x| *x == draft.1).unwrap_or(3)
+                    };
+                    let old = idx;
+                    if w > 420. {
+                        b.label(53., "Tema de interfaz");
+                        b.truncate(
+                            0.,
+                            74.,
+                            w - 236.,
+                            "El modo oscuro reduce los reflejos.",
+                            t.muted(),
+                        );
+                        b.segments(
+                            b.rect(w - 226., 52., 226., 32.),
+                            "tema",
+                            &["Obsidiana", "Claro", "Sistema"],
+                            &mut idx,
+                        );
+                    } else {
+                        b.segments(
+                            b.rect(0., 48., w, 34.),
+                            "tema",
+                            &["Obsidiana", "Claro", "Sistema"],
+                            &mut idx,
+                        );
+                    }
+                    if idx != old {
+                        o.system = idx == 2;
+                        draft.1 = themes[idx.min(1)];
+                    }
+                    b.rule(104.);
+                    b.label(
+                        128.,
+                        if w > 440. {
+                            "Ocultar HUD automáticamente"
+                        } else {
+                            "Ocultar HUD"
+                        },
+                    );
+                    let tw = (w * 0.25).min(145.);
+                    let track = b.rect(w - tw - 50., 127., tw, 28.);
+                    let drag =
+                        ui.interact(track, ui.scope_id().with("delay"), Sense::click_and_drag());
+                    if (drag.dragged() || drag.clicked())
+                        && let Some(pos) = drag.interact_pointer_pos()
+                    {
+                        o.delay =
+                            (((pos.x - track.left()) / tw).clamp(0., 1.) * 3.).round() as usize;
+                    }
+                    p.line_segment(
+                        [track.left_center(), track.right_center()],
+                        Stroke::new(6., t.ink().gamma_multiply(0.16)),
+                    );
+                    p.circle_filled(
+                        track.left_center() + vec2(tw * o.delay as f32 / 3., 0.),
+                        7.,
+                        t.accent(draft.2),
+                    );
+                    p.text(
+                        b.at(w, 141.),
+                        egui::Align2::RIGHT_CENTER,
+                        ["1.0 s", "2.0 s", "5.0 s", "Nunca"][o.delay],
+                        egui::FontId::monospace(12.),
+                        t.ink(),
+                    );
+                    b.truncate(
+                        0.,
+                        151.,
+                        w - tw - 64.,
+                        "Tiempo de inactividad antes de ocultar los controles.",
+                        t.muted(),
+                    );
+                    b.rule(176.);
+                    if b.toggle(206., "Ajustar ventana al abrir archivo", o.resize) {
+                        o.resize ^= true;
+                    }
+                    b.truncate(
+                        0.,
+                        229.,
+                        w - 45.,
+                        "Adapta la proporción inicial a la foto o al video.",
+                        t.muted(),
+                    );
+                    b.rule(249.);
+                    if b.toggle(278., "Confirmar antes de borrar", o.confirm) {
+                        o.confirm ^= true;
+                    }
+                    b.truncate(
+                        0.,
+                        301.,
+                        w - 45.,
+                        "Muestra un aviso antes de mover archivos a la papelera.",
+                        t.muted(),
+                    );
+                }
+                1 => {
+                    b.hint(54., "Controla los saltos y el volumen con las flechas.");
+                    b.rule(78.);
+                    b.row(
+                        114.,
+                        "Salto de video",
+                        &["5 s", "10 s", "30 s"],
+                        &mut o.skip,
+                    );
+                    b.row(170., "Volumen", &["2 %", "5 %", "10 %"], &mut o.step);
+                }
+                5 => {
+                    b.row(72., "Zoom", &["Suave", "Medio", "Rápido"], &mut o.zoom);
+                    if b.toggle(122., "Flechas de navegación", o.arrows) {
+                        o.arrows ^= true;
+                    }
+                    if b.toggle(172., "Mostrar resolución", o.resolution) {
+                        o.resolution ^= true;
+                    }
+                    b.rule(202.);
+                    b.label(227., "Color de acento");
+                    for (i, c) in hud::COLORS.iter().enumerate() {
+                        let center = b.at(16. + (b.w() - 32.) * i as f32 / 6., 265.);
+                        if button(
+                            ui,
+                            &format!("tint{i}"),
+                            Rect::from_center_size(center, Vec2::splat(32.)),
+                        )
+                        .clicked()
+                        {
+                            draft.2 = i;
+                        }
+                        p.circle_filled(center, 10., *c);
+                        if i == draft.2 {
+                            p.circle_stroke(center, 14., Stroke::new(1.5, t.ink()));
+                        }
+                    }
+                    let mut idx = match draft.1 {
+                        Theme::Glass => 1,
+                        Theme::Pink => 2,
+                        _ => 0,
+                    };
+                    let old = idx;
+                    b.row(320., "Estilo", &["Base", "Cristal", "Rosa"], &mut idx);
+                    if idx != old {
+                        draft.1 = [Theme::Black, Theme::Glass, Theme::Pink][idx];
+                        o.system = false;
+                    }
+                }
+                6 => {
+                    for (i, (key, title)) in [
+                        ("Ctrl+O", "Abrir archivo"),
+                        ("Ctrl+D", "Descargar video"),
+                        ("Ctrl+K", "Convertir imagen"),
+                        ("Espacio", "Reproducir o pausar"),
+                        ("← / →", "Anterior o siguiente"),
+                        ("Ctrl + ← / →", "Saltar en el video"),
+                        ("Z / 0 / 1", "Zoom, ajustar o tamaño real"),
+                        ("I / H", "Datos u ocultar HUD"),
+                        ("F / Esc", "Pantalla completa o volver"),
+                        ("R / S", "Rotar o capturar fotograma"),
+                    ]
+                    .iter()
+                    .enumerate()
+                    {
+                        let y = 62. + i as f32 * 31.;
+                        b.label(y, title);
+                        p.text(
+                            b.at(b.w(), y),
+                            egui::Align2::RIGHT_CENTER,
+                            *key,
+                            egui::FontId::monospace(12.),
+                            t.muted(),
+                        );
+                    }
+                }
+                _ => {
+                    b.hint(
+                        54.,
+                        [
+                            "",
+                            "",
+                            "Guarda una copia sin modificar el original.",
+                            "Preferencias de tu cuenta de Windows.",
+                            "Actualizaciones firmadas de GitHub o de un archivo.",
+                        ][tab],
+                    );
+                    b.rule(78.);
+                    match tab {
+                        2 => self.conversion(&b),
+                        3 => self.windows(&b),
+                        _ => self.updates(&b),
+                    }
+                    if !self.settings.error.is_empty() {
+                        b.hint(418., &self.settings.error);
+                    }
+                }
+            }
+            if matches!(tab, 0 | 1 | 5) {
+                if b.action(
+                    b.rect(b.w() + pad - 273., h + 14., 124., 40.),
+                    "Restablecer",
+                    false,
+                    true,
+                ) {
+                    draft = (Options::default(), Theme::Black, 0);
+                }
+                save = b.action(
+                    b.rect(b.w() + pad - 138., h + 14., 138., 40.),
+                    "Guardar cambios",
+                    true,
+                    true,
+                );
+            }
+            ui.allocate_space(vec2(width, top + h + 88.));
+        });
+        if save {
+            (self.settings.options, self.settings.theme, self.hud.tint) = draft;
+            let _ = self.log.send(draft.0.save());
+            let _ = self.log.send(format!("tema={}", draft.1.name()));
+            let _ = self.log.send(format!("acento={}", draft.2));
+        }
+        if back || save || !self.settings.open {
             self.settings.open = false;
             self.hud.show();
             ui.ctx().request_repaint();
+        } else {
+            self.settings.draft = Some(draft);
         }
     }
-    fn appearance(&mut self, b: &Body) {
-        let w = b.w();
-        let t = b.t;
-        b.label(105., "Tema");
-        let tw = (w - 36.) / 4.;
-        for (i, theme) in [Theme::White, Theme::Black, Theme::Glass, Theme::Pink]
-            .into_iter()
-            .enumerate()
-        {
-            let rect = b.rect(3. + (tw + 10.) * i as f32, 130., tw, 76.);
-            if tile(
-                b.ui,
-                rect,
-                theme,
-                self.settings.theme == theme,
-                if self.settings.theme == theme {
-                    b.a
-                } else {
-                    t.ink()
-                },
-            ) {
-                self.settings.theme = theme;
-                let _ = self.log.send(format!("tema={}", theme.name()));
-            }
-        }
-        b.label(265., "Color de acento");
-        for (i, col) in hud::COLORS.iter().enumerate() {
-            let c = b.at(17. + (w - 34.) / 6. * i as f32, 300.);
-            let res = button(
-                b.ui,
-                &format!("acento{i}"),
-                Rect::from_center_size(c, Vec2::splat(34.)),
-            );
-            if res.clicked() {
-                self.hud.tint = i;
-                let _ = self.log.send(format!("acento={i}"));
-            }
-            let p = b.ui.painter();
-            p.circle_filled(c, if res.hovered() { 13. } else { 11. }, *col);
-            p.circle_stroke(c, 11., Stroke::new(1., t.edge()));
-            if self.hud.tint == i {
-                p.circle_stroke(c, 15., Stroke::new(1.8, t.ink()));
-            }
-        }
-        b.rule(337.);
-        if b.toggle(373., "Mostrar resolución", self.settings.options.resolution) {
-            self.settings.options.resolution ^= true;
-        }
-    }
-    fn controls(&mut self, b: &Body) {
-        let o = &mut self.settings.options;
-        b.row(
-            111.,
-            "Ocultar barra",
-            &["1 s", "2 s", "5 s", "Nunca"],
-            &mut o.delay,
-        );
-        b.row(162., "Zoom", &["Suave", "Medio", "Rápido"], &mut o.zoom);
-        if b.toggle(209., "Flechas de navegación", o.arrows) {
-            o.arrows ^= true;
-        }
-        b.rule(236.);
-        b.row(
-            266.,
-            "Salto de video",
-            &["5 s", "10 s", "30 s"],
-            &mut o.skip,
-        );
-        b.row(315., "Volumen", &["2 %", "5 %", "10 %"], &mut o.step);
-        if b.action(
-            b.rect(0., 361., b.w(), 38.),
-            "Restablecer controles",
-            false,
-            true,
-        ) {
-            *o = Options::default();
-        }
-    }
+
     fn windows(&mut self, b: &Body) {
         let enabled = self.settings.enabled == Some(true);
         if b.toggle(120., "Abrir al iniciar Windows", enabled) && self.settings.enabled.is_some() {
@@ -635,7 +757,7 @@ impl App {
         let u = &mut self.settings.update;
         let r = b.rect(0., 100., b.w(), 86.);
         b.ui.painter().rect_filled(r, 16., b.a.gamma_multiply(0.08));
-        icon(b.ui, b.at(27., 142.), 4, b.a);
+        hud::glyph(b.ui, b.at(27., 142.), "\u{e2c4}", 22., b.a);
         text(
             b.ui,
             b.at(50., 130.),
@@ -711,11 +833,15 @@ mod tests {
     #[test]
     fn opciones() {
         let o = Options {
+            resize: true,
+            system: true,
+            confirm: false,
             zoom: 2,
             delay: 3,
             ..Default::default()
         };
         assert_eq!(Options::parse(o.save().trim_start_matches("controles=")), o);
         assert_eq!(Options::parse("1 1 9 1 1 1"), Options::default());
+        assert!(Options::parse("1 1 2 1 1 1").confirm);
     }
 }

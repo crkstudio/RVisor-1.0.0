@@ -63,7 +63,21 @@ fn draw(hwnd: HWND, image: &ColorImage) {
         if GetClientRect(hwnd, &mut r) == 0 || r.right <= 0 || r.bottom <= 0 {
             return;
         }
-        let (dw, dh) = fit(w, h, &r);
+        let dpi = windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd) as f32 / 96.;
+        let bounds = eframe::egui::Rect::from_min_size(
+            eframe::egui::Pos2::ZERO,
+            eframe::egui::vec2(r.right as f32, r.bottom as f32) / dpi,
+        );
+        let frame = crate::hud::stage(bounds, false);
+        let (dw, dh) = fit(
+            w,
+            h,
+            &RECT {
+                right: (frame.width() * dpi) as i32,
+                bottom: (frame.height() * dpi) as i32,
+                ..Default::default()
+            },
+        );
         use windows_sys::Win32::Graphics::Dwm::*;
         let transition = |v: i32| {
             DwmSetWindowAttribute(
@@ -84,11 +98,12 @@ fn draw(hwnd: HWND, image: &ColorImage) {
             return;
         }
         let mode = SetStretchBltMode(dc, HALFTONE);
-        FillRect(dc, &r, GetStockObject(BLACK_BRUSH));
+        SetDCBrushColor(dc, 0x111315);
+        FillRect(dc, &r, GetStockObject(DC_BRUSH));
         let rows = StretchDIBits(
             dc,
             (r.right - dw) / 2,
-            (r.bottom - dh) / 2,
+            (frame.center().y * dpi).round() as i32 - dh / 2,
             dw,
             dh,
             0,

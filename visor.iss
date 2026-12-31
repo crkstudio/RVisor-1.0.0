@@ -1,7 +1,7 @@
 [Setup]
 AppId=VisorRust.4257B1F0
 AppName=Visor
-AppVersion=1.11.0
+AppVersion=1.12.0
 DefaultDirName={localappdata}\Programs\VisorRust
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64
@@ -12,17 +12,17 @@ DisableWelcomePage=no
 WizardImageFile=marca\asistente.bmp
 WizardSmallImageFile=marca\cabecera.bmp
 WizardImageStretch=yes
-VersionInfoVersion=1.11.0.0
+VersionInfoVersion=1.12.0.0
 VersionInfoDescription=Visor • Fotos y videos
 AppPublisher=Visor
-AppVerName=Visor 1.11.0
+AppVerName=Visor 1.12.0
 UninstallDisplayName=Visor · Fotos y videos
 UsePreviousAppDir=yes
 UsePreviousTasks=yes
 DisableProgramGroupPage=yes
 UninstallDisplayIcon={app}\visor.exe
 SetupIconFile=vendor\visor.ico
-OutputBaseFilename=Visor-1.11.0-x64
+OutputBaseFilename=Visor-1.12.0-x64
 OutputDir=dist
 Compression=lzma2/fast
 SolidCompression=yes
@@ -33,7 +33,7 @@ Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 [Messages]
 SetupWindowTitle=Visor  ·  Instalación y actualización
 WelcomeLabel1=Te damos la bienvenida a Visor
-WelcomeLabel2=Fotos, videos y conversión de imágenes en un solo lugar.%n%nEl asistente instalará Visor 1.11.0 para tu cuenta de Windows. Si ya lo usás, se conservarán tus ajustes.%n%nCerrá Visor antes de continuar.
+WelcomeLabel2=Fotos, videos y conversión de imágenes en un solo lugar.%n%nEl asistente instalará Visor 1.12.0 para tu cuenta de Windows. Si ya lo usás, se conservarán tus ajustes.%n%nCerrá Visor antes de continuar.
 WizardReady=Todo listo para instalar Visor
 ReadyLabel1=Revisá tus opciones antes de continuar.
 ButtonInstall=&Instalar Visor
@@ -46,7 +46,7 @@ Type: files; Name: "{app}\yt-dlp.exe"; Check: LegacyDownloader
 [Files]
 Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "DECODIFICADORES.md"; DestDir: "{app}"; Flags: ignoreversion
-Source: "dist\Visor-1.11.0-fuentes.zip"; DestDir: "{app}"; Flags: ignoreversion
+Source: "dist\Visor-1.12.0-fuentes.zip"; DestDir: "{app}"; Flags: ignoreversion
 Source: "vendor\vulkan-1.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "vendor\vcruntime140.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "target\release\visor.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -140,6 +140,10 @@ Type: files; Name: "{localappdata}\VisorRust\Actualizaciones\Visor-*.exe"
 Type: dirifempty; Name: "{localappdata}\VisorRust\Actualizaciones"
 Type: files; Name: "{localappdata}\VisorRust\tema.txt"
 Type: files; Name: "{localappdata}\VisorRust\acento.txt"
+Type: files; Name: "{localappdata}\VisorRust\acento-ui.txt"
+Type: files; Name: "{localappdata}\VisorRust\tema-ui.txt"
+Type: files; Name: "{localappdata}\VisorRust\recent.json"
+Type: files; Name: "{localappdata}\VisorRust\favoritos.json"
 Type: files; Name: "{localappdata}\VisorRust\volumen.txt"
 Type: files; Name: "{localappdata}\VisorRust\visor.log"
 Type: files; Name: "{localappdata}\VisorRust\visor.1.log"

@@ -6,7 +6,7 @@ pub fn start(bench: bool, bus: Bus) -> Sender<String> {
         let dir = local();
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join("visor.log");
-        let accent = dir.join("acento.txt");
+        let accent = dir.join("acento-ui.txt");
         if let Some(t) = std::fs::read_to_string(&accent)
             .ok()
             .and_then(|s| s.parse::<usize>().ok())
@@ -14,7 +14,7 @@ pub fn start(bench: bool, bus: Bus) -> Sender<String> {
             bus.send(Event::Tint(t));
         }
         bus.send(Event::GlassAllowed(glass::allowed()));
-        let theme = dir.join("tema.txt");
+        let theme = dir.join("tema-ui.txt");
         if let Ok(name) = std::fs::read_to_string(&theme) {
             bus.send(Event::Theme(settings::Theme::parse(&name)));
         }

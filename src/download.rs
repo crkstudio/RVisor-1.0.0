@@ -85,7 +85,7 @@ impl Downloads {
         let mut close = false;
         let size = ui.ctx().content_rect().size();
         let modal = egui::Modal::new(egui::Id::unique("descargas"))
-            .frame(egui::Frame::new().fill(theme.surface()).stroke((1., theme.edge())).corner_radius(22.).inner_margin(20))
+            .frame(egui::Frame::new().fill(theme.surface()).stroke((1., theme.edge())).corner_radius(12.).inner_margin(20))
             .show(ui.ctx(), |ui| {
                 ui.set_width((size.x-72.).min(420.));
                 *ui.visuals_mut() = if matches!(theme, settings::Theme::White | settings::Theme::Pink) {egui::Visuals::light()} else {egui::Visuals::dark()};
@@ -122,7 +122,7 @@ impl Downloads {
                         ui.add_space(8.);
                         let site = platform(self.url.trim());
                         let title = if self.retry { "Reintentar descarga".to_owned() } else {site.map_or("Descargar MP4".to_owned(), |i| format!("Descargar MP4 de {}", SITES[i].0))};
-                        start |= ui.add_sized([ui.available_width(),36.],Button::new(RichText::new(title).color(theme.bg()).size(15.)).fill(theme.ink()).corner_radius(18.)).clicked();
+                        start |= ui.add_sized([ui.available_width(),36.],Button::new(RichText::new(title).color(egui::Color32::WHITE).size(14.)).fill(hud::PRIMARY).corner_radius(8.)).clicked();
                         if start {
                             self.saved = None;
                             if site.is_some() {

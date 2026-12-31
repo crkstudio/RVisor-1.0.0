@@ -31,6 +31,8 @@ fn local() -> PathBuf {
 enum Event {
     Ready(Result<std::sync::Arc<libmpv2::Mpv>>),
     Focus,
+    Notice(String),
+    Thumbnail(u64, Vec<u8>),
     Play(u64),
     Options(settings::Options),
     Conversion(convert::Outcome),
@@ -87,7 +89,7 @@ struct App {
     frame: usize,
     next: Instant,
     downloads: download::Downloads,
-    brand: Option<egui::TextureHandle>,
+
     tex: Option<egui::TextureHandle>,
     rotation: u32,
     zoom: Option<f32>,
@@ -128,6 +130,7 @@ impl App {
         }
         self.request += 1;
         self.glass.reset();
+        self.hud.reset();
         self.hud.show();
         self.measured = false;
         self.scan_pending = false;
@@ -211,6 +214,8 @@ impl App {
     fn events(&mut self) {
         while let Ok(event) = self.rx.try_recv() {
             match event {
+                Event::Thumbnail(id, data) if id == self.request => self.hud.set_thumbnail(data),
+                Event::Notice(msg) => self.hud.notice(msg),
                 Event::Ready(result) => {
                     if let Err(e) = self.video.attach(result) {
                         let _ = self.log.send(e.to_string());
@@ -258,6 +263,7 @@ impl App {
                             self.meta = f.meta.clone();
                             self.next = Instant::now() + f.delay;
                             self.glass.bright = f.bright;
+                            self.remember(f.thumb.clone());
                             self.base = Some(f);
                             self.tex = None;
                             self.frame = 0;
@@ -310,7 +316,13 @@ impl App {
                     self.scan_pending = true;
                     self.bus.1.request_repaint();
                 }
-                Event::State(id, s) if self.request == id => self.video.update(s),
+                Event::State(id, s) if self.request == id => {
+                    let first = self.video.state.size[0] == 0;
+                    self.video.update(s);
+                    if first && self.video.state.size[0] > 0 {
+                        self.remember(vec![]);
+                    }
+                }
 
                 _ => {}
             }
@@ -319,10 +331,7 @@ impl App {
     fn keys(&mut self, ui: &egui::Ui) {
         let key = |k| ui.input(|i| i.key_pressed(k));
         let ctrl = ui.input(|i| i.modifiers.ctrl);
-        if ctrl && (key(Key::E) || key(Key::Comma)) {
-            self.settings.tab = if key(Key::E) { 2 } else { 0 };
-            self.settings.open = true;
-            let _ = self.log.send("inicio?".into());
+        if self.shortcuts(ui) {
             return;
         }
         if key(Key::O) && ctrl {
@@ -347,6 +356,10 @@ impl App {
             self.offset = Vec2::ZERO;
         }
         if key(Key::Escape) && !self.full {
+            if self.path.is_some() {
+                self.home();
+                return;
+            }
             ui.ctx().send_viewport_cmd(Cmd::Close)
         }
         if key(Key::F)
@@ -366,7 +379,7 @@ impl App {
     }
     fn photo(&mut self, ui: &mut egui::Ui) {
         let Some(base) = &self.base else { return };
-        let rect = ui.max_rect();
+        let rect = hud::stage(ui.max_rect(), self.full || self.hud.hidden);
         // El zoom se expresa en píxeles de la imagen original, incluso durante la carga.
         let size = Vec2::new(self.meta.size[0] as f32, self.meta.size[1] as f32)
             / ui.ctx().pixels_per_point();
@@ -378,7 +391,7 @@ impl App {
         let mut factor = self
             .zoom
             .unwrap_or_else(|| (rect.size() / rotated).min_elem().min(1.));
-        let scroll = if self.settings.open {
+        let scroll = if self.settings.open || self.hud.blocked() || self.downloads.open {
             0.
         } else {
             ui.input(|i| i.smooth_scroll_delta().y)
@@ -393,9 +406,13 @@ impl App {
         }
         self.scale = factor;
         if !self.settings.open
+            && !self.hud.blocked()
+            && !self.downloads.open
             && ui.input(|i| {
                 i.pointer.primary_down()
-                    && i.pointer.press_origin().is_some_and(|p| !hud::hit(rect, p))
+                    && i.pointer
+                        .press_origin()
+                        .is_some_and(|p| !hud::hit(ui.max_rect(), p))
             })
         {
             self.offset += ui.input(|i| i.pointer.delta());
@@ -449,15 +466,22 @@ impl App {
                 )
             }
         });
-        egui::Image::new(&*tex)
-            .rotate(
-                self.rotation as f32 * std::f32::consts::FRAC_PI_2,
-                Vec2::splat(0.5),
-            )
-            .paint_at(
-                ui,
-                egui::Rect::from_center_size(rect.center() + self.offset, size * factor),
-            );
+        let frame = egui::Rect::from_center_size(rect.center() + self.offset, size * factor);
+        let image = egui::Image::new(&*tex).uv(if self.hud.flip {
+            egui::Rect::from_min_max(egui::pos2(1., 0.), egui::pos2(0., 1.))
+        } else {
+            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.))
+        });
+        if self.rotation == 0 && !self.full && !self.hud.hidden && self.zoom.is_none() {
+            image.corner_radius(8).paint_at(ui, frame);
+        } else {
+            image
+                .rotate(
+                    self.rotation as f32 * std::f32::consts::FRAC_PI_2,
+                    Vec2::splat(0.5),
+                )
+                .paint_at(ui, frame);
+        }
     }
 }
 impl eframe::App for App {
@@ -490,146 +514,52 @@ impl eframe::App for App {
         if !self.settings.open && !self.downloads.open {
             self.keys(ui);
         }
-        let rect = ui.max_rect();
+        if self.settings.options.system {
+            self.settings.theme = if ui.ctx().system_theme() == Some(egui::Theme::Light) {
+                settings::Theme::White
+            } else {
+                settings::Theme::Black
+            };
+        }
         let theme = self.settings.theme;
         theme.background(ui);
         if self.is_video && self.error.is_empty() {
-            if self.settings.open {
-                render::paint(ui)
-            } else {
-                self.video.draw(ui, self.settings.options);
-            }
-        } else {
-            self.photo(ui);
-        }
-        if !self.settings.open
-            && !self.downloads.open
-            && (self.path.is_none() || !self.error.is_empty())
-        {
-            let compact = rect.height() < 360.;
-            let c = rect.center() + Vec2::new(0., if compact { -12. } else { 6. });
-            let logo = self.brand.get_or_insert_with(|| {
-                let pixels = include_bytes!("../marca/simbolo.alpha")
-                    .iter()
-                    .map(|&a| egui::Color32::from_white_alpha(a))
-                    .collect();
-                ui.ctx().load_texture(
-                    "Visor",
-                    egui::ColorImage::new([192, 192], pixels),
-                    egui::TextureOptions::LINEAR,
-                )
-            });
-            let p = ui.painter();
-            if rect.height() >= 264. {
-                p.image(
-                    logo.id(),
-                    egui::Rect::from_center_size(
-                        c - Vec2::new(0., if compact { 82. } else { 112. }),
-                        Vec2::splat(if compact { 54. } else { 100. }),
-                    ),
-                    egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-                    theme.ink(),
-                );
-            }
-            if !compact {
-                p.text(
-                    c + Vec2::new(0., 66.),
-                    egui::Align2::CENTER_CENTER,
-                    "Ctrl + O",
-                    egui::FontId::proportional(13.),
-                    theme.muted(),
-                );
-            }
-            let label = if self.error.is_empty() {
-                "Arrastrá una foto o un video"
-            } else {
-                &self.error
-            };
-            ui.painter().text(
-                c - Vec2::new(0., 34.),
-                egui::Align2::CENTER_CENTER,
-                label,
-                egui::FontId::proportional(18.),
-                theme.ink(),
+            self.video.draw(
+                ui,
+                self.settings.options,
+                self.settings.open || self.downloads.open || self.hud.has_menu(),
+                self.full || self.hud.hidden,
+                theme.bg(),
             );
-            if ui
-                .put(
-                    egui::Rect::from_center_size(c + Vec2::new(0., 22.), Vec2::new(132., 42.)),
-                    egui::Button::new(egui::RichText::new("Abrir").size(16.).color(theme.bg()))
-                        .fill(theme.ink())
-                        .corner_radius(21.),
-                )
-                .clicked()
-            {
-                self.bus.dialog();
-            }
-            for (i, label) in ["Descargar video", "Convertir imágenes"].iter().enumerate() {
-                let center = c + Vec2::new(
-                    if i == 0 { -83. } else { 83. },
-                    if compact { 79. } else { 118. },
-                );
-                let button =
-                    egui::Button::new(egui::RichText::new(*label).size(15.).color(theme.ink()))
-                        .fill(theme.surface())
-                        .stroke((1., theme.edge()))
-                        .corner_radius(20.);
-                if ui
-                    .put(
-                        egui::Rect::from_center_size(center, Vec2::new(156., 40.)),
-                        button,
-                    )
-                    .clicked()
-                {
-                    if i == 0 {
-                        self.downloads.open = true;
-                    } else {
-                        self.settings.tab = 2;
-                        self.settings.open = true;
-                        let _ = self.log.send("inicio?".into());
-                    }
-                }
-            }
+        } else if !self.settings.open {
+            self.photo(ui);
         }
         if self.tex.is_some() || self.path.is_none() || !self.error.is_empty() {
             self.glass.visible();
         }
-        let alpha = if self.settings.open || self.path.is_none() {
+        let alpha = if self.settings.open
+            || self.path.is_none()
+            || self.hud.blocked()
+            || !self.error.is_empty()
+        {
             1.
         } else {
             self.hud.opacity(ui, self.settings.options.seconds())
         };
         self.glass
             .update(ui, frame, theme == settings::Theme::Glass && alpha > 0.);
-        if !self.settings.open && !self.downloads.open {
-            self.overlay(ui, alpha);
-            if self.path.is_none()
-                && let Some(v) = self.settings.update.available()
-            {
-                let rect = egui::Rect::from_min_size(
-                    ui.max_rect().min + Vec2::splat(16.),
-                    Vec2::new(180., 34.),
-                );
-                if ui
-                    .put(
-                        rect,
-                        egui::Button::new(
-                            egui::RichText::new(format!("Actualizar a {v}")).color(theme.ink()),
-                        )
-                        .fill(theme.surface())
-                        .corner_radius(17.),
-                    )
-                    .clicked()
-                {
-                    self.settings.tab = 4;
-                    self.settings.open = true;
-                    self.settings.error.clear();
-                }
-            }
-        }
         if self.settings.open {
+            theme.background(ui);
             self.menu(ui);
-        } else if self.downloads.open {
-            self.downloads.show(ui, self.panel_theme(), &self.bus);
+        } else {
+            if self.path.is_none() || !self.error.is_empty() {
+                self.welcome(ui);
+            } else {
+                self.overlay(ui, alpha);
+            }
+            if self.downloads.open {
+                self.downloads.show(ui, self.panel_theme(), &self.bus);
+            }
         }
         if self.tex.is_some() {
             self.measure(&format!(
@@ -676,6 +606,7 @@ fn run() -> Result<()> {
         "Visor",
         options,
         Box::new(move |cc| {
+            hud::fonts(&cc.egui_ctx);
             let (tx, rx) = mpsc::channel();
             let bus = Bus(tx, cc.egui_ctx.clone());
             use eframe::glow::{self, HasContext};
@@ -709,7 +640,7 @@ fn run() -> Result<()> {
                 frame: 0,
                 next: start,
                 downloads: Default::default(),
-                brand: None,
+
                 tex: None,
                 rotation: 0,
                 zoom: None,

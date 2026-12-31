@@ -10,11 +10,17 @@ pub enum Action {
     Volume(i32),
     Mute,
     Rotate,
+    Speed(f64),
+    Repeat(bool),
+    Flip(bool),
+    Capture(PathBuf, bool),
     View(f64, f64, f64, bool),
     Quit,
 }
 #[derive(Default, Clone, PartialEq)]
 pub struct State {
+    pub fps: f64,
+    pub display: [u32; 2],
     pub size: [u32; 2],
     pub time: f64,
     pub duration: f64,
@@ -31,6 +37,8 @@ pub struct Player {
     worker: Option<thread::JoinHandle<()>>,
     pub state: State,
 
+    thumb: Option<u64>,
+    fit: f32,
     zoom: f32,
     pan: Vec2,
     actual: bool,
@@ -66,8 +74,12 @@ fn run(m: Arc<Mpv>, bus: Bus, rx: Receiver<Action>) {
             Some(Action::Load(path, n)) => {
                 id = n;
                 rotation = 0;
+                let _ = m.set_property("speed", 1.0f64);
+                let _ = m.set_property("loop-file", "no");
+                let _ = m.set_property("vf", "");
                 active = path.is_some();
                 first = active;
+                prev = State::default();
                 if let Some(p) = path {
                     let _ = m.set_property("video-rotate", 0i64);
                     let _ = m.set_property("pause", "no");
@@ -124,6 +136,26 @@ fn run(m: Arc<Mpv>, bus: Bus, rx: Receiver<Action>) {
                 let _ = m.set_property("video-pan-x", x);
                 let _ = m.set_property("video-pan-y", y);
             }
+            Some(Action::Speed(v)) => {
+                let _ = m.set_property("speed", v);
+            }
+            Some(Action::Repeat(on)) => {
+                let _ = m.set_property("loop-file", if on { "inf" } else { "no" });
+            }
+            Some(Action::Flip(on)) => {
+                let _ = m.set_property("vf", if on { "hflip" } else { "" });
+            }
+            Some(Action::Capture(path, copy)) => {
+                let result = m.command("screenshot-to-file", &[&path.to_string_lossy(), "video"]);
+                if result.is_err() {
+                    bus.send(Event::Notice("No se pudo capturar el fotograma".into()));
+                } else if copy {
+                    hud::copy_image(&path, &bus);
+                    let _ = std::fs::remove_file(path);
+                } else {
+                    bus.send(Event::Notice("Fotograma guardado".into()));
+                }
+            }
             Some(Action::Rotate) => {
                 rotation = (rotation + 90) % 360;
                 let _ = m.set_property("video-rotate", rotation);
@@ -154,11 +186,17 @@ fn run(m: Arc<Mpv>, bus: Bus, rx: Receiver<Action>) {
                 _ => {}
             }
         }
-        if active && last.elapsed() >= Duration::from_millis(100) {
+        if active && !first && last.elapsed() >= Duration::from_millis(100) {
             last = Instant::now();
             let yes = |k| m.get_property::<String>(k).is_ok_and(|s| s == "yes");
             let val = |k| m.get_property::<f64>(k).unwrap_or_default().max(0.);
+            let mut display = [val("dwidth") as u32, val("dheight") as u32];
+            if (val("video-params/rotate") as i64).rem_euclid(180) == 90 {
+                display.swap(0, 1);
+            }
             let state = State {
+                fps: val("container-fps"),
+                display,
                 size: [val("width") as u32, val("height") as u32],
                 paused: yes("pause"),
                 mute: yes("mute"),
@@ -185,6 +223,8 @@ impl Player {
             starting: false,
             state: State::default(),
 
+            thumb: None,
+            fit: 1.,
             zoom: 1.,
             pan: Vec2::ZERO,
             actual: false,
@@ -240,11 +280,16 @@ impl Player {
         );
         Ok(())
     }
+    pub fn sender(&self) -> Sender<Action> {
+        self.tx.clone()
+    }
     pub fn send(&self, a: Action) {
         let _ = self.tx.send(a);
     }
     pub fn open(&mut self, p: Option<&PathBuf>, id: u64) {
-        self.state.size = [0, 0];
+        self.thumb = p.map(|_| id);
+        self.fit = 1.;
+        self.state = State::default();
         if !self.starting && self.worker.is_none() {
             if p.is_none() {
                 return;
@@ -264,8 +309,69 @@ impl Player {
     pub fn update(&mut self, s: State) {
         self.state = s;
     }
-    pub fn draw(&mut self, ui: &mut egui::Ui, opts: crate::settings::Options) {
-        render::paint(ui);
+    pub fn zoom_by(&mut self, f: f32, rect: egui::Rect) {
+        if f == 0. {
+            self.zoom = 1.;
+            self.pan = Vec2::ZERO;
+            self.actual = false;
+        } else {
+            self.zoom = (self.zoom * f).clamp(0.25, 16.);
+        }
+        self.apply_view(rect);
+    }
+    fn apply_view(&self, rect: egui::Rect) {
+        let zoom = if self.actual {
+            self.zoom
+        } else {
+            self.zoom * self.fit
+        };
+        let pan = self.pan / rect.size() / zoom;
+        self.send(Action::View(
+            zoom.log2().into(),
+            pan.x.into(),
+            pan.y.into(),
+            self.actual,
+        ));
+    }
+    pub fn percent(&self) -> f32 {
+        self.zoom * 100.
+    }
+    pub fn draw(
+        &mut self,
+        ui: &mut egui::Ui,
+        opts: crate::settings::Options,
+        blocked: bool,
+        full: bool,
+        bg: egui::Color32,
+    ) {
+        let rect = ui.max_rect();
+        let [w, h] = self.state.display;
+        let thumb = if w > 0 && h > 0 && self.state.time > 0.04 {
+            self.thumb.take().map(|id| (id, self.bus.clone()))
+        } else {
+            None
+        };
+        render::paint(ui, thumb);
+        if w > 0 && h > 0 {
+            let size = Vec2::new(w as f32, h as f32);
+            let frame = size * (rect.size() / size).min_elem();
+            let available = hud::stage(rect, full).size();
+            let scale = (available / frame).min_elem();
+            if (self.fit - scale).abs() > 0.0001 {
+                self.fit = scale;
+                self.apply_view(rect);
+            }
+            if !full && self.zoom == 1. && !self.actual && self.pan == Vec2::ZERO {
+                hud::mask(
+                    ui,
+                    egui::Rect::from_center_size(rect.center(), frame * scale),
+                    bg,
+                );
+            }
+        }
+        if blocked {
+            return;
+        }
         let key = |k| ui.input(|i| i.key_pressed(k));
         let ctrl = ui.input(|i| i.modifiers.ctrl);
         let rect = ui.max_rect();
@@ -292,13 +398,7 @@ impl Player {
             changed = true;
         }
         if changed {
-            let pan = self.pan / rect.size() / self.zoom;
-            self.send(Action::View(
-                self.zoom.log2().into(),
-                pan.x.into(),
-                pan.y.into(),
-                self.actual,
-            ));
+            self.apply_view(rect);
         }
         if key(Key::Space) {
             self.send(Action::Pause)

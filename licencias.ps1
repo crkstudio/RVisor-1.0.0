@@ -1,4 +1,5 @@
 $ErrorActionPreference='Stop'
+Copy-Item -Path "fonts/*.txt" -Destination "licencias" -Force
 $meta=(cargo metadata --format-version 1 --filter-platform x86_64-pc-windows-msvc --locked | ConvertFrom-Json)
 $results=[System.Text.StringBuilder]::new()
 foreach ($pkg in ($meta.packages|Sort-Object name)){

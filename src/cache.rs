@@ -13,6 +13,7 @@ use std::{
 #[derive(Clone)]
 pub struct Ready {
     pub bright: bool,
+    pub thumb: Vec<u8>,
     pub meta: photo::Meta,
     pub first: egui::TextureHandle,
     pub delay: Duration,
@@ -24,6 +25,7 @@ impl Ready {
         let (first, delay) = frames.next().context("Sin cuadros")?;
         Ok(Self {
             meta: decoded.meta,
+            thumb: hud::thumbnail(&first),
             bright: crate::glass::bright(&first),
             first: ctx.load_texture("foto", first, egui::TextureOptions::LINEAR),
             delay,

@@ -1,5 +1,5 @@
 use super::*;
-use egui::{Color32 as C, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Color32 as C, Pos2, Rect, Sense, Stroke, Ui, vec2};
 use std::ptr::{null, null_mut};
 use windows_sys::{
     Win32::{Foundation::ERROR_FILE_NOT_FOUND, System::Registry::*, UI::Shell::ShellExecuteW},
@@ -116,29 +116,46 @@ impl Theme {
             Self::Pink => "Rosa",
         }
     }
+    pub fn low(self) -> C {
+        match self {
+            Self::Black => C::from_rgb(29, 27, 25),
+            Self::White => C::from_rgb(249, 242, 238),
+            _ => self.surface(),
+        }
+    }
+    pub fn high(self) -> C {
+        match self {
+            Self::Black => C::from_rgb(44, 41, 39),
+            Self::White => C::from_rgb(232, 225, 221),
+            _ => self.surface().lerp_to_gamma(self.ink(), 0.1),
+        }
+    }
     pub fn bg(self) -> C {
         match self {
-            Self::White => C::from_rgb(247, 248, 251),
-            Self::Black => C::from_rgb(7, 7, 8),
+            Self::White => C::from_rgb(255, 248, 244),
+            Self::Black => C::from_rgb(21, 19, 17),
             Self::Glass => C::from_rgb(27, 39, 68),
             Self::Pink => C::from_rgb(255, 229, 239),
         }
     }
     pub fn ink(self) -> C {
         match self {
-            Self::White => C::from_rgb(23, 26, 35),
+            Self::White => C::from_rgb(29, 27, 25),
             Self::Pink => C::from_rgb(92, 30, 63),
-            _ => C::WHITE,
+            _ => C::from_rgb(232, 225, 221),
         }
     }
     pub fn muted(self) -> C {
         match self {
-            Self::White => C::from_rgb(86, 92, 108),
+            Self::White => C::from_rgb(89, 65, 58),
             Self::Pink => C::from_rgb(139, 70, 102),
-            _ => C::from_rgb(192, 196, 207),
+            _ => C::from_rgb(225, 191, 181),
         }
     }
     pub fn accent(self, tint: usize) -> C {
+        if tint == 0 && self == Self::White {
+            return C::from_rgb(155, 47, 0);
+        }
         let c = hud::COLORS[tint % hud::COLORS.len()];
         if matches!(self, Self::White | Self::Pink) {
             if c == C::WHITE {
@@ -151,8 +168,8 @@ impl Theme {
     }
     pub fn surface(self) -> C {
         match self {
-            Self::Black => C::from_rgba_unmultiplied(20, 20, 23, 235),
-            Self::White => C::from_rgba_unmultiplied(255, 255, 255, 242),
+            Self::Black => C::from_rgb(33, 31, 29),
+            Self::White => C::from_rgb(243, 237, 233),
             Self::Glass => C::from_rgb(24, 32, 49),
             Self::Pink => C::from_rgba_unmultiplied(255, 244, 249, 241),
         }
@@ -186,6 +203,7 @@ impl Theme {
 }
 #[derive(Default)]
 pub struct Settings {
+    pub draft: Option<(Options, Theme, usize)>,
     pub tab: usize,
     pub options: Options,
     pub convert: convert::Converter,
@@ -207,147 +225,6 @@ fn text(ui: &Ui, pos: Pos2, label: &str, size: f32, color: C) {
         egui::FontId::proportional(size),
         color,
     );
-}
-fn gear(ui: &Ui, c: Pos2, color: C) {
-    let p = ui.painter();
-    let mut points = Vec::new();
-    for k in 0..8 {
-        for (delta, radius) in [
-            (-0.39, 8.),
-            (-0.22, 8.),
-            (-0.14, 10.6),
-            (0.14, 10.6),
-            (0.22, 8.),
-        ] {
-            let a = k as f32 * std::f32::consts::FRAC_PI_4 + delta;
-            points.push(c + Vec2::angled(a) * radius);
-        }
-    }
-    p.add(egui::Shape::closed_line(points, Stroke::new(1.65, color)));
-    p.circle_stroke(c, 3.3, Stroke::new(1.65, color));
-}
-fn tile(ui: &Ui, r: Rect, t: Theme, selected: bool, ink: C) -> bool {
-    let res = button(ui, t.name(), r.expand(3.));
-    let p = ui.painter();
-    p.rect_filled(r, 10., t.bg());
-    let frame = r.shrink(5.);
-    let c = frame.center();
-    let accent = match t {
-        Theme::White => C::from_rgb(96, 118, 169),
-        Theme::Black => C::from_gray(165),
-        Theme::Glass => C::from_rgb(147, 215, 255),
-        Theme::Pink => C::from_rgb(218, 96, 150),
-    };
-    if t == Theme::Glass {
-        for k in (0..9).rev() {
-            let center = c + vec2(0., -4.);
-            p.rect_filled(
-                Rect::from_center_size(
-                    center,
-                    vec2(
-                        r.width() - 4. - k as f32 * 2.,
-                        r.height() - 12. - k as f32 * 2.,
-                    ),
-                ),
-                10.,
-                C::from_rgba_unmultiplied(74, 135, 241, 12),
-            );
-        }
-    }
-    p.circle_filled(frame.right_top() + vec2(-12., 10.), 5., accent);
-    if selected {
-        let x = r.left_top() + vec2(14., 14.);
-        p.circle_filled(x, 8., ink);
-        p.add(egui::Shape::line(
-            vec![x + vec2(-3.6, 0.), x + vec2(-1., 2.5), x + vec2(4., -3.)],
-            Stroke::new(
-                1.8,
-                if ink.r() as u16 + ink.g() as u16 + ink.b() as u16 > 400 {
-                    C::BLACK
-                } else {
-                    C::WHITE
-                },
-            ),
-        ));
-    }
-    let mountain = |x: f32, w: f32, h: f32, col: C| {
-        let base = pos2(c.x + x, frame.bottom() - 4.);
-        p.add(egui::Shape::convex_polygon(
-            vec![base - vec2(w, 0.), base - vec2(0., h), base + vec2(w, 0.)],
-            col,
-            Stroke::NONE,
-        ));
-    };
-    mountain(
-        frame.width() * 0.14,
-        frame.width() * 0.34,
-        19.,
-        accent.gamma_multiply(0.65),
-    );
-    mountain(-frame.width() * 0.14, frame.width() * 0.32, 29., accent);
-    let mini = Rect::from_center_size(
-        pos2(c.x, frame.bottom() - 5.),
-        vec2(frame.width() * 0.65, 8.),
-    );
-    p.rect_filled(mini, 4., t.surface());
-    p.rect_stroke(mini, 4., Stroke::new(1., t.edge()), StrokeKind::Inside);
-    p.rect_stroke(
-        r,
-        10.,
-        Stroke::new(1., ink.gamma_multiply(0.22)),
-        StrokeKind::Inside,
-    );
-    if selected || res.hovered() {
-        p.rect_stroke(
-            r.expand(3.),
-            12.,
-            Stroke::new(if selected { 2. } else { 1. }, ink),
-            StrokeKind::Inside,
-        );
-    }
-    p.text(
-        r.center_bottom() + vec2(0., 17.),
-        egui::Align2::CENTER_CENTER,
-        t.name(),
-        egui::FontId::proportional(if r.width() < 80. { 11. } else { 13. }),
-        ink,
-    );
-    res.clicked()
-}
-impl App {
-    pub fn settings_gear(&mut self, ui: &Ui, c: Pos2, alpha: f32, standalone: bool) {
-        let r = Rect::from_center_size(c, Vec2::splat(40.));
-        let t = self.panel_theme();
-        let res = button(ui, "preferencias", r).on_hover_text("Ajustes · Ctrl + ,");
-        if let Some(layer) = self.glass.layer.filter(|_| standalone) {
-            ui.painter().add(layer.shape(r, 20., alpha));
-        } else if standalone || res.hovered() {
-            ui.painter()
-                .rect_filled(r, 14., t.surface().gamma_multiply(alpha));
-            ui.painter().rect_stroke(
-                r,
-                14.,
-                Stroke::new(1., t.edge().gamma_multiply(alpha)),
-                StrokeKind::Inside,
-            );
-        }
-        gear(ui, c, t.ink().gamma_multiply(alpha));
-        if self.settings.update.available().is_some() && !standalone {
-            ui.painter().circle_filled(
-                c + vec2(12., -12.),
-                4.,
-                t.accent(self.hud.tint).gamma_multiply(alpha),
-            );
-        }
-        if res.clicked() {
-            if !standalone && self.settings.update.available().is_some() {
-                self.settings.tab = 4;
-            }
-            self.settings.open = true;
-            self.settings.error.clear();
-            let _ = self.log.send("inicio?".into());
-        }
-    }
 }
 mod panel;
 pub use panel::Options;

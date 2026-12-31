@@ -67,10 +67,10 @@ pub fn start(proc: Loader, context: egui::Context, mpv: Arc<libmpv2::Mpv>) -> Re
     }));
     Ok(())
 }
-pub fn paint(ui: &egui::Ui) {
+pub fn paint(ui: &egui::Ui, thumb: Option<(u64, crate::Bus)>) {
     ui.painter().add(egui::PaintCallback {
         rect: ui.max_rect(),
-        callback: Arc::new(eframe::egui_glow::CallbackFn::new(|info, painter| {
+        callback: Arc::new(eframe::egui_glow::CallbackFn::new(move |info, painter| {
             let [w, h] = info.screen_size_px;
             if w == 0 || h == 0 {
                 return;
@@ -104,6 +104,32 @@ pub fn paint(ui: &egui::Ui) {
                         gl.bind_vertex_array(None);
                         sys::mpv_render_context_update(r.raw);
                         sys::mpv_render_context_render(r.raw, args.as_mut_ptr());
+                        if let Some((id, bus)) = &thumb {
+                            // Tomar una sola muestra del video antes de componer el HUD.
+                            let scale = (w / 96).min(h / 80).clamp(1, 16);
+                            let (tw, th) = (64 * scale, 48 * scale);
+                            if tw <= w && th <= h {
+                                let mut rgba = vec![0u8; (tw * th * 4) as usize];
+                                gl.read_pixels(
+                                    ((w - tw) / 2) as i32,
+                                    ((h - th) / 2) as i32,
+                                    tw as i32,
+                                    th as i32,
+                                    glow::RGBA,
+                                    glow::UNSIGNED_BYTE,
+                                    glow::PixelPackData::Slice(Some(&mut rgba)),
+                                );
+                                let mut data = Vec::with_capacity(64 * 48 * 4);
+                                for y in (0..48).rev() {
+                                    for x in 0..64 {
+                                        let index = (4 * scale * (y * tw + x)) as usize;
+                                        data.extend_from_slice(&rgba[index..index + 3]);
+                                        data.push(255);
+                                    }
+                                }
+                                bus.send(crate::Event::Thumbnail(*id, data));
+                            }
+                        }
                     }
                 }
             })
