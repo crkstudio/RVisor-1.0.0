@@ -311,7 +311,11 @@ impl App {
                 },
             );
             let p = ui.painter();
-            p.rect_filled(rail, 12, t.low());
+            if let Some(glass) = self.glass.layer {
+                p.add(glass.shape(rail, 16., 1.));
+            } else {
+                p.rect_filled(rail, 12, t.low());
+            }
             for (index, i) in [0, 1, 5, 6, 2, 3, 4].into_iter().enumerate() {
                 let bw = if wide { side - 16. } else { (width - 16.) / 7. };
                 let b = Rect::from_min_size(
@@ -366,10 +370,14 @@ impl App {
             };
             let card =
                 Rect::from_min_size(origin + vec2(side + gap, top), vec2(width - side - gap, h));
-            p.rect_filled(card, 12, t.surface());
+            if let Some(glass) = self.glass.layer {
+                p.add(glass.shape(card, 16., 1.));
+            } else {
+                p.rect_filled(card, 12, t.surface());
+            }
             let pad = if card.width() < 440. { 14. } else { 24. };
             let b = Body {
-                glass: false,
+                glass: self.glass.layer.is_some(),
                 ui,
                 r: card.shrink2(vec2(pad, 10.)),
                 t,
@@ -546,7 +554,7 @@ impl App {
                         _ => 0,
                     };
                     let old = idx;
-                    b.row(320., "Estilo", &["Base", "Cristal", "Rosa"], &mut idx);
+                    b.row(320., "Estilo", &["Base", "Glass", "Rosa"], &mut idx);
                     if idx != old {
                         draft.1 = [Theme::Black, Theme::Glass, Theme::Pink][idx];
                         o.system = false;

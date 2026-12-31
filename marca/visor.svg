@@ -1,23 +1,46 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="1024" height="1024">
-  <title>Visor</title>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" data-vc-generated-classes="cls:4" viewBox="0 0 1080 1080">
   <defs>
-    <filter id="halo" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur stdDeviation="4"/>
-    </filter>
-    <path id="r" fill="#fff" fill-rule="evenodd" d="
-      M196 118 H306 C376 118 408 158 396 211
-      C388 248 362 271 320 284
-      C350 302 339 363 376 361
-      Q385 361 379 371 C366 392 345 400 321 397
-      C260 391 285 291 232 290
-      L221 343 C218 358 243 372 239 384
-      Q237 392 228 392 H124 Q113 392 116 382
-      C119 370 147 363 151 343 L187 171
-      C191 152 169 143 174 128 Q177 118 196 118 Z
-      M266 173 Q267 165 274 170 L332 209 Q340 215 330 219
-      L258 245 Q249 248 251 239 Z"/>
+    <style>
+      .cls-1{fill:url(#linear-gradient-1)}
+      .cls-2{fill:#ffffff}
+      .cls-3{fill:#fc5520}
+      .cls-4{fill:#f3ecde}
+    </style>
+    <linearGradient id="linear-gradient-1" x1="0" y1="0" x2="1080" y2="1080" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#242627"/>
+      <stop offset="1" stop-color="#000000"/>
+    </linearGradient>
+    <filter id="filter-1" filterUnits="userSpaceOnUse" x="534.408" y="525.119" width="420.067" height="429.83" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="12"/><feOffset dx="7" dy="7" result="shadow"/><feFlood flood-color="#000000" flood-opacity="0.6"/><feComposite in2="shadow" operator="in" result="paint"/><feMerge><feMergeNode in="paint"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="filter-2" filterUnits="userSpaceOnUse" x="86.524" y="86.45" width="683.488" height="907.499" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="10"/><feOffset dx="7" dy="7" result="shadow"/><feFlood flood-color="#000000" flood-opacity="0.6"/><feComposite in2="shadow" operator="in" result="paint"/><feMerge><feMergeNode in="paint"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="filter-3" filterUnits="userSpaceOnUse" x="86.524" y="86.45" width="683.488" height="907.499" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="15"/></filter>
+    <filter id="filter-4" filterUnits="userSpaceOnUse" x="409.863" y="125.45" width="544.613" height="506.976" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="12"/><feOffset dx="7" dy="7" result="shadow"/><feFlood flood-color="#000000" flood-opacity="0.6"/><feComposite in2="shadow" operator="in" result="paint"/><feMerge><feMergeNode in="paint"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
   </defs>
-  <rect width="512" height="512" rx="90" fill="#000"/>
-  <use href="#r" filter="url(#halo)" opacity=".8"/>
-  <use href="#r"/>
+  <title>Artboard 1</title>
+  <g id="Layer_1" data-name="Layer 1">
+    <path d="M160 0 L920 0 C1008.366 0 1080 71.634 1080 160 L1080 920 C1080 1008.366 1008.366 1080 920 1080 L160 1080 C71.634 1080 0 1008.366 0 920 L0 160 C0 71.634 71.634 0 160 0 Z" class="cls-1"/>
+    <g filter="url(#filter-1)">
+      <path d="M775.852 570.12 L775.854 570.119 L909.476 647.266 L909.476 806.269 C909.476 863.53 863.057 909.949 805.796 909.949 L579.408 909.949 L775.854 570.122 Z" class="cls-2"/>
+    </g>
+    <g filter="url(#filter-2)">
+      <g filter="url(#filter-3)">
+        <g>
+          <path d="M170.524 274.13 C170.524 216.869 216.943 170.45 274.204 170.45 L484.319 170.45 C465.883 202.341 388.051 323.756 388.051 344.607 L388.051 603.206 L170.524 477.617 Z" class="cls-3"/>
+          <path d="M170.524 806.269 L170.524 537.456 L388.051 663.045 L388.051 735.793 C388.051 761.67 416.064 777.844 438.475 764.905 L633.57 652.267 L686.013 621.989 L519.55 909.949 L484.61 909.949 L274.204 909.949 C216.943 909.949 170.524 863.53 170.524 806.269 Z" class="cls-3"/>
+        </g>
+      </g>
+    </g>
+    <g>
+      <path d="M170.524 274.13 C170.524 216.869 216.943 170.45 274.204 170.45 L484.319 170.45 C465.883 202.341 388.051 323.756 388.051 344.607 L388.051 603.206 L170.524 477.617 Z" class="cls-3"/>
+      <path d="M170.524 806.269 L170.524 537.456 L388.051 663.045 L388.051 735.793 C388.051 761.67 416.064 777.844 438.475 764.905 L633.57 652.267 L686.013 621.989 L519.55 909.949 L484.61 909.949 L274.204 909.949 C216.943 909.949 170.524 863.53 170.524 806.269 Z" class="cls-3"/>
+    </g>
+    <g filter="url(#filter-4)">
+      <g>
+        <path d="M454.863 324.952 L544.177 170.45 L578.366 170.45 L805.796 170.45 C863.057 170.45 909.476 216.869 909.476 274.13 L909.476 587.427 L777.258 511.091 L777.257 511.09 L777.255 511.089 L777.252 511.087 L653.162 439.444 L480.496 339.755 L460.103 327.982 L460.103 327.981 L460.103 327.981 Z" class="cls-2"/>
+        <path d="M695.871 269.798 L746.858 433.246 L540 313.816 L677.131 260.755 C684.817 257.78 693.417 261.93 695.871 269.798 Z" class="cls-4"/>
+        <path d="M815.537 357.958 L855.714 496.093 L648.855 376.664 L801.793 349.422 C807.882 348.337 813.81 352.018 815.537 357.958 Z" class="cls-4"/>
+        <circle cx="767.157" cy="293.083" r="25.564" class="cls-4"/>
+      </g>
+    </g>
+  </g>
 </svg>

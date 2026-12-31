@@ -18,8 +18,9 @@ Se partió de la foto 3 y se visitaron 4, 5, 6, 7, 6, 5, 4 y 3. Se esperaron 650
 
 Los tiempos se midieron desde los eventos de teclado hasta detectar el color de la foto, un marcador azul ampliado y una línea blanca de un píxel para el detalle. El sondeo cada 2–3 ms limita la precisión. El tiempo de detalle incluye la respuesta inicial. GetProcessMemoryInfo mide el conjunto residente del proceso, incluidas páginas compartidas. Cada fila de memoria.json guarda el cambio, la respuesta inicial y el detalle en ms, seguidos de dos ternas en MiB, antes y después del zoom. Cada terna contiene WorkingSetSize, PagefileUsage y PeakWorkingSetSize.
 
-Para reproducir, cerrá el visor y ejecutá en la raíz del proyecto con Python, pywin32 y Pillow. Usá los ejecutables de las versiones portátiles descomprimidas, cada uno con sus DLL.
+Para reproducir, cerrá el visor y ejecutá en la raíz del proyecto. Usá los ejecutables de las versiones portátiles descomprimidas, cada uno con sus DLL.
 
-```powershell
-python tests/memoria.py C:/VisorAnterior/visor.exe C:/VisorNuevo/visor.exe
+```text
+cargo xtask prueba memoria C:/VisorAnterior/visor.exe C:/VisorNuevo/visor.exe
 ```
+

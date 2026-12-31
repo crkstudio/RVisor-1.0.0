@@ -104,6 +104,7 @@ struct App {
     video: video::Player,
     is_video: bool,
     loader: cache::Loader,
+    logo: egui::TextureHandle,
     glass: glass::Glass,
     hud: hud::Hud,
     settings: settings::Settings,
@@ -304,7 +305,6 @@ impl App {
                 Event::Video(id, r) if self.request == id => {
                     match r {
                         Ok(info) => {
-                            self.glass.visible();
                             self.hud.show();
                             self.measure(&info)
                         }
@@ -379,7 +379,10 @@ impl App {
     }
     fn photo(&mut self, ui: &mut egui::Ui) {
         let Some(base) = &self.base else { return };
-        let rect = hud::stage(ui.max_rect(), self.full || self.hud.hidden);
+        let rect = hud::stage(
+            ui.max_rect(),
+            self.full || self.hud.hidden || self.settings.theme == settings::Theme::Glass,
+        );
         // El zoom se expresa en píxeles de la imagen original, incluso durante la carga.
         let size = Vec2::new(self.meta.size[0] as f32, self.meta.size[1] as f32)
             / ui.ctx().pixels_per_point();
@@ -528,15 +531,13 @@ impl eframe::App for App {
                 ui,
                 self.settings.options,
                 self.settings.open || self.downloads.open || self.hud.has_menu(),
-                self.full || self.hud.hidden,
+                self.full || self.hud.hidden || self.settings.theme == settings::Theme::Glass,
                 theme.bg(),
             );
         } else if !self.settings.open {
             self.photo(ui);
         }
-        if self.tex.is_some() || self.path.is_none() || !self.error.is_empty() {
-            self.glass.visible();
-        }
+
         let alpha = if self.settings.open
             || self.path.is_none()
             || self.hud.blocked()
@@ -546,10 +547,23 @@ impl eframe::App for App {
         } else {
             self.hud.opacity(ui, self.settings.options.seconds())
         };
-        self.glass
-            .update(ui, frame, theme == settings::Theme::Glass && alpha > 0.);
         if self.settings.open {
             theme.background(ui);
+            self.glass.bright = false;
+        } else if let Some(f) = &self.base {
+            self.glass.bright = f.bright;
+        }
+        self.glass.update(
+            ui,
+            frame,
+            theme == settings::Theme::Glass
+                && alpha > 0.
+                && (!self.hud.hidden || self.settings.open),
+        );
+        if self.settings.open {
+            if self.glass.layer.is_none() {
+                theme.background(ui);
+            }
             self.menu(ui);
         } else {
             if self.path.is_none() || !self.error.is_empty() {
@@ -623,6 +637,14 @@ fn run() -> Result<()> {
                 _instance,
                 loader: cache::Loader::new(bus.clone(), max, initial),
                 log: log::start(bench, bus.clone()),
+                logo: cc.egui_ctx.load_texture(
+                    "RVisor",
+                    egui::ColorImage::from_rgba_unmultiplied(
+                        [64, 64],
+                        include_bytes!("../marca/visor.rgba"),
+                    ),
+                    egui::TextureOptions::LINEAR,
+                ),
                 glass: glass::Glass::default(),
                 hud: hud::Hud::new(),
                 settings: Default::default(),

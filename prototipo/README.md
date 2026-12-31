@@ -4,12 +4,12 @@ Prototipo de comparación de video. Se ejecuta desde su carpeta, sin instalar ni
 
 ## Compilar desde cero
 
-Usar una carpeta con permisos de escritura. Instalar Rust estable con rustup, Visual Studio Build Tools con desarrollo de escritorio en C++, herramientas MSVC x64 y SDK de Windows. Usar PowerShell 7, vswhere y tar con soporte 7z. Si tar no admite 7z, extraer libmpv-2.dll del paquete en vendor con 7-Zip y volver a ejecutar preparar.ps1. El script verifica ambos hashes antes de generar mpv.lib con dumpbin y lib.exe. Se necesita red para descargar dependencias durante la preparación.
+Usar una carpeta con permisos de escritura. Instalar Rust estable con rustup, Visual Studio Build Tools con desarrollo de escritorio en C++, herramientas MSVC x64 y SDK de Windows. Usar vswhere y tar con soporte 7z. Si tar no admite 7z, extraer libmpv-2.dll del paquete en vendor con 7-Zip y repetir la preparación. El script verifica ambos hashes antes de generar mpv.lib con dumpbin y lib.exe. Se necesita red para descargar dependencias durante la preparación.
 
-```powershell
+```text
 rustup toolchain install stable-x86_64-pc-windows-msvc --component rustfmt --component clippy
 rustup override set stable-x86_64-pc-windows-msvc
-.\preparar.ps1
+cargo xtask preparar --prototipo
 cargo build --release --locked
 cargo fmt --check
 cargo clippy -- -D warnings
@@ -22,13 +22,13 @@ Conservar libmpv-2.dll junto a visor.exe. La ventana muestra el evento PlaybackR
 
 ## Repetir la medición
 
-Se usó Python 3.13 con pywin32 y FFmpeg 7.1 con libx264. El clip generado localmente ya está en vendor. Para regenerarlo en un proyecto nuevo, con ffmpeg en PATH, ejecutar desde la raíz.
+Se usó FFmpeg 7.1 con libx264. El clip generado localmente ya está en vendor. Para regenerarlo en un proyecto nuevo, con ffmpeg en PATH, ejecutar desde la raíz.
 
-```powershell
-python -m pip install pywin32
+```text
+Ejecutar las mediciones desde la raíz del repositorio principal.
 ffmpeg -n -f lavfi -i 'testsrc2=size=1920x1080:rate=30' -vf 'drawbox=x=0:y=0:w=iw:h=ih:color=0x12dfaf:t=50,drawbox=x=350:y=300:w=300:h=480:color=0x12dfaf:t=fill' -t 8 -preset ultrafast -c:v libx264 -pix_fmt yuv420p 'vendor/prueba ñ.mp4'
-python -X utf8 medir.py gl wid
-python -X utf8 medir.py
+cargo xtask prueba prototipo gl wid
+cargo xtask prueba prototipo
 ```
 
 Dejar el escritorio desbloqueado, con espacio libre para la ventana y sin usar el mouse. El script mueve y restaura el puntero para probar el botón mediante mensajes de Windows. Usa un proceso nuevo por apertura. Cronometra desde antes de Popen hasta detectar dos marcas turquesas mediante GetPixel en el escritorio. Es una aproximación al primer cuadro visible que incluye lanzamiento, composición y demora de sondeo. El clip de ocho segundos no tiene audio.
@@ -66,4 +66,5 @@ Se consultaron las versiones de crates.io con cargo info y se comprobó la compi
 Usar solo clips locales de confianza. Se desactivan configuración externa, scripts automáticos, ytdl, referencias y búsqueda de pistas externas. No se ha auditado el aislamiento de red. Los tests cubren argumentos, rutas Unicode y UNC a nivel de análisis, y la respuesta de mpv a un MP4 truncado. Se reprodujo una ruta local con espacio y ñ. No se probó acceso real a recursos UNC ni rutas largas.
 
 Faltan fotos, orden natural, navegación, instancia única, controles definitivos, caché, precarga, persistencia, registro rotativo, asociaciones e instalador. Las dependencias de imágenes se evaluarán antes de la etapa 2.
+
 

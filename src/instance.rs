@@ -24,17 +24,27 @@ pub struct Instance {
 const CAP: usize = 98304;
 pub fn claim(path: Option<&std::path::Path>) -> Result<Option<Instance>> {
     let mut session = 0;
+    let suffix = std::env::var("RVISOR_BENCH_SESSION")
+        .ok()
+        .and_then(|s| s.parse::<u32>().ok())
+        .filter(|_| std::env::args_os().any(|a| a == "--benchmark"))
+        .map(|pid| format!(".test.{pid}"))
+        .unwrap_or_default();
     // Mutex local a la sesión. Los handles se cierran automáticamente.
     let (h, existing) = unsafe {
         ProcessIdToSessionId(std::process::id(), &mut session);
-        let h = CreateMutexW(ptr::null(), 0, wide(r"Local\VisorRust.4257B1F0").as_ptr());
+        let h = CreateMutexW(
+            ptr::null(),
+            0,
+            wide(&format!(r"Local\VisorRust.4257B1F0{suffix}")).as_ptr(),
+        );
         (h, GetLastError() == ERROR_ALREADY_EXISTS)
     };
     if h.is_null() {
         return Err(std::io::Error::last_os_error().into());
     }
     let guard = unsafe { OwnedHandle::from_raw_handle(h) };
-    let name = format!(r"\\.\pipe\VisorRust.4257B1F0.{session}");
+    let name = format!(r"\\.\pipe\VisorRust.4257B1F0{suffix}.{session}");
     if !existing {
         return Ok(Some(Instance {
             _guard: guard,

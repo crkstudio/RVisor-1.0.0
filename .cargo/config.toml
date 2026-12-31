@@ -1,0 +1,2 @@
+[alias]
+xtask = "run --manifest-path tools/Cargo.toml --release --locked --bin xtask --"

@@ -365,6 +365,17 @@ impl App {
         self.settings.error.clear();
         let _ = self.log.send("inicio?".into());
     }
+    fn surface(&self, ui: &Ui, r: Rect, radius: f32, col: Color, opacity: f32) {
+        if let Some(layer) = self.glass.layer {
+            ui.painter().add(layer.shape(r, radius, opacity));
+        } else {
+            ui.painter().rect_filled(r, radius, col);
+        }
+    }
+    fn floating(&self, ui: &Ui, r: Rect, col: Color) {
+        shadow(ui, r, 12);
+        self.surface(ui, r, 12., col, 1.);
+    }
     pub fn welcome(&mut self, ui: &Ui) {
         let r = ui.max_rect();
         let p = ui.painter();
@@ -385,13 +396,14 @@ impl App {
             };
         bold(
             ui,
-            r.min + vec2(20., 26.),
+            r.min + vec2(52., 26.),
             A::LEFT_CENTER,
             "RVisor",
             14.,
             ink,
         );
-        mono(ui, r.min + vec2(77., 26.), A::LEFT_CENTER, VERSION, muted);
+        egui::Image::new(&self.logo).paint_at(ui, box_at(30., 26., 26., 26.));
+        mono(ui, r.min + vec2(109., 26.), A::LEFT_CENTER, VERSION, muted);
         if self.tool(
             ui,
             box_at(r.right() - 34., 26., 36., 36.),
@@ -408,6 +420,9 @@ impl App {
             }
         }
         if !compact {
+            if r.height() >= 540. {
+                egui::Image::new(&self.logo).paint_at(ui, box_at(r.center().x, y - 146., 54., 54.));
+            }
             bold(
                 ui,
                 pos2(r.center().x, y - 80.),
@@ -468,7 +483,11 @@ impl App {
             } else {
                 t.surface()
             };
-            panel(ui, b, fill);
+            if i == 0 || res.hovered() {
+                panel(ui, b, fill);
+            } else {
+                self.floating(ui, b, fill);
+            }
             let pad = if narrow { 10. } else { 22. };
             glyph(
                 ui,
@@ -786,7 +805,13 @@ impl App {
                 ui.set_opacity(alpha);
             }
             let p = ui.painter().clone();
-            p.rect_filled(Rect::from_min_size(r.min, vec2(w, 56.)), 0, t.low());
+            self.surface(
+                ui,
+                Rect::from_min_size(r.min, vec2(w, 56.)),
+                0.,
+                t.low(),
+                alpha,
+            );
             let brand = box_at(61., 28., 88., 30.);
             let b = click(ui, brand, "Menú");
             if b.hovered() || menu.is_some() {
@@ -938,7 +963,7 @@ impl App {
                 ] {
                     let b = box_at(cx, r.center().y - 12., 40., 40.);
                     shadow(ui, b, 8);
-                    p.rect_filled(b, 8, t.surface());
+                    self.surface(ui, b, 8., t.surface(), alpha);
                     if idx.is_some_and(|i| i.wrapping_add_signed(dir) < self.folder.len()) {
                         if self.tool(ui, b, ic, tip, false) {
                             self.navigate(dir);
@@ -949,10 +974,10 @@ impl App {
                     }
                 }
             }
-            self.dock(ui, r);
+            self.dock(ui, r, alpha);
             if self.hud.info {
                 let b = Rect::from_min_size(pos2(x - 316., 68.), vec2(300., 158.));
-                panel(ui, b, t.surface());
+                self.floating(ui, b, t.surface());
                 bold(
                     ui,
                     b.min + vec2(16., 22.),
@@ -1012,11 +1037,11 @@ impl App {
             && at.elapsed() < Duration::from_secs(2)
         {
             let b = box_at(r.center().x, 86., 296., 36.);
-            panel(ui, b, t.surface());
+            self.floating(ui, b, t.surface());
             clipped(ui, b.shrink2(vec2(14., 0.)), msg, ink);
         }
     }
-    fn dock(&mut self, ui: &Ui, r: Rect) {
+    fn dock(&mut self, ui: &Ui, r: Rect, alpha: f32) {
         let t = self.panel_theme();
         let p = ui.painter();
         let video = self.is_video;
@@ -1030,9 +1055,9 @@ impl App {
         let y = r.bottom() - if hints { 74. } else { 41. };
         let b = box_at(r.center().x, y, width, 60.);
         if let Some(layer) = self.glass.layer {
-            p.add(layer.shape(b, 12., 1.));
+            p.add(layer.shape(b, 16., alpha));
         } else {
-            panel(ui, b, t.surface());
+            self.floating(ui, b, t.surface());
         }
         let left = b.left();
         let right = b.right();
@@ -1313,7 +1338,7 @@ impl App {
                     212.,
                     46.,
                 );
-                panel(ui, b, t.surface());
+                self.floating(ui, b, t.surface());
                 if self.tool(
                     ui,
                     box_at(b.left() + 22., b.center().y, 34., 32.),
@@ -1351,7 +1376,7 @@ impl App {
             origin.clamp(r.min + vec2(4., 4.), r.max - size - vec2(4., 4.)),
             size,
         );
-        panel(ui, b, t.surface());
+        self.floating(ui, b, t.surface());
         if outside(ui, b) {
             self.hud.menu = None;
             return;

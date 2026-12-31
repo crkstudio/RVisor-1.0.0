@@ -1,6 +1,6 @@
 # RVisor 1.0.0 · Visor para Windows x64
 
-Visor 1.12.0 permite abrir fotos y videos, convertir imágenes y descargar videos de publicaciones públicas.
+Visor 1.13.0 permite abrir fotos y videos, convertir imágenes y descargar videos de publicaciones públicas.
 
 [Descargar la última versión](https://github.com/crkstudio/RVisor-1.0.0/releases/latest) · [Historial de versiones](https://github.com/crkstudio/RVisor-1.0.0/releases)
 
@@ -18,9 +18,9 @@ Los tres enlaces de formatos adicionales abren los servicios externos en el nave
 
 ## Instalación y uso
 
-Ejecutá Visor-1.12.0-x64.exe. Se instala para tu usuario en %LOCALAPPDATA%\Programs\VisorRust y crea un acceso en Inicio. Al terminar podés abrir Configuración → Aplicaciones → Aplicaciones predeterminadas y elegir Visor para las extensiones que quieras. El instalador no establece valores UserChoice. Podés desinstalar desde Aplicaciones instaladas.
+Ejecutá Visor-1.13.0-x64.exe. Se instala para tu usuario en %LOCALAPPDATA%\Programs\VisorRust y crea un acceso en Inicio. Al terminar podés abrir Configuración → Aplicaciones → Aplicaciones predeterminadas y elegir Visor para las extensiones que quieras. El instalador no establece valores UserChoice. Podés desinstalar desde Aplicaciones instaladas.
 
-La edición portátil se usa extrayendo todo el ZIP a una carpeta y ejecutando visor.exe. Mantené las tres DLL al lado del ejecutable. Abrí una foto o video con Ctrl+O, arrastralo a la ventana o ejecutá visor.exe "C:\Fotos\vacaciones 1.jpg". Una segunda apertura reutiliza la ventana de la sesión. Ambas ediciones comparten volumen y registro. La desinstalación elimina esas preferencias.
+La edición portátil se usa extrayendo todo el ZIP a una carpeta y ejecutando visor.exe. Mantené las tres DLL al lado del ejecutable. Abrí una foto o video con Ctrl+O, arrastralo a la ventana o ejecutá visor.exe "C:\Fotos\vacaciones 1.jpg". Una segunda apertura reutiliza la ventana de la sesión. Ambas ediciones comparten volumen y registro. La desinstalación conserva las preferencias personales.
 
 Requiere Windows x64 con controlador gráfico compatible con OpenGL de escritorio. Objetivo Windows 10 1809 o posterior y Windows 11. Se probó en Windows 11 Pro 22631, GTX 1650, SSD Kingston SA400S37240G. Los binarios del proyecto no están firmados. Windows podría mostrar un aviso. Compará el SHA-256 con el archivo de sumas adjunto.
 
@@ -38,7 +38,7 @@ Desde Visor 1.11.0, al iniciar el proceso se consulta en segundo plano la últim
 
 En **Configuración → Actualizaciones** podés desactivar **Buscar al iniciar** o elegir **Buscar ahora**. Para actualizar, pulsá **Descargar Visor** y, una vez verificada la firma, **Cerrar Visor e instalar**. La aplicación nunca instala en segundo plano. Si usás la edición portátil, descargá el nuevo ZIP para mantener ese formato.
 
-Para publicar una nueva versión estable, actualizá los números en Cargo.toml, visor.iss y empaquetar.ps1, generá el paquete con `./empaquetar.ps1 -Publicar` y comprobá la firma con `cargo test --release --bin visor paquete_firmado -- --ignored`. Creá un borrador de GitHub Releases con la etiqueta `vX.Y.Z`, adjuntá `Visor-X.Y.Z-x64.visor`, el instalador, el ZIP portátil, las fuentes y las sumas. Publicá como última versión una vez completadas las cargas. Los forks deben cambiar el repositorio en src/update/github.rs y usar su propia clave de firma.
+Para publicar una nueva versión estable, actualizá Cargo.toml y Cargo.lock, generá el paquete con `cargo xtask empaquetar --firmar` y comprobá la firma con `cargo test --release --bin visor paquete_firmado -- --ignored`. Creá un borrador de GitHub Releases con la etiqueta `vX.Y.Z`, adjuntá `Visor-X.Y.Z-x64.visor`, el instalador, el ZIP portátil, las fuentes y las sumas. Publicá como última versión una vez completadas las cargas. Los forks deben cambiar el repositorio en src/update/github.rs y usar su propia clave de firma.
 
 ## Actualizaciones locales
 
@@ -46,13 +46,11 @@ Para pasar de 1.6.0 o anterior a esta versión, cerrá Visor y ejecutá el insta
 
 El paquete .visor lleva una firma ECDSA P-256 sobre SHA-256 de la cabecera de producto y versión y del instalador. La firma del paquete es independiente de Authenticode. El instalador .exe no lleva certificado de editor de Windows.
 
-Para mantenimiento, el código de examples/publicar.rs usa la clave de usuario VisorRust.Distribucion.1 del proveedor de software CNG de Windows. Solo la clave pública marca/visor.pub se distribuye. El empaquetado normal no necesita la clave privada. Para publicar paquetes compatibles, usá el mismo perfil y equipo de publicación y agregá -Publicar al comando de empaquetado. Sin la clave privada no se pueden emitir actualizaciones para esa instalación. Una distribución independiente necesita iniciar su propia cadena de confianza en un árbol separado sin visor.pub con cargo run --example publicar -- --init. Para regenerar el arte del asistente ejecutá cargo run --example identidad.
+Para mantenimiento, el código de examples/publicar.rs usa la clave de usuario VisorRust.Distribucion.1 del proveedor de software CNG de Windows. Solo la clave pública marca/visor.pub se distribuye. El empaquetado normal no necesita la clave privada. Para publicar paquetes compatibles, usá el mismo perfil y equipo de publicación y agregá --firmar al comando de empaquetado. Sin la clave privada no se pueden emitir actualizaciones para esa instalación. Una distribución independiente necesita iniciar su propia cadena de confianza en un árbol separado sin visor.pub con cargo run --example publicar -- --init. Para regenerar el arte del asistente ejecutá cargo xtask logo.
 
 ## Liquid Glass en Windows
 
-En Configuración → Imagen y color → Cristal, el visor usa la textura desenfocada para el interior y otra con más detalle para refractar el borde. La luz responde al puntero y los botones tienen un relieve al pulsarlos. Una muestra de 64 puntos de la foto orienta el contraste. En videos se usa un acabado oscuro para evitar destellos entre escenas.
-
-La referencia [liquid-glass](https://docs.rs/liquid-glass/latest/liquid_glass/) solo ofrece las vistas nativas de AppKit en macOS. La implementación para Windows usa Rust, egui y OpenGL. Al desactivar la transparencia de Windows o activar el alto contraste se usan paneles opacos. Se vuelve a consultar la preferencia al recuperar el foco y al abrir Ajustes.
+Elegí **Configuración → Imagen y color → Estilo → Glass** y guardá los cambios. RVisor adapta el [shader HyperGlass de RustyFiles](https://github.com/gelenmedya/rustyfiles/blob/9f06a995022e3d4cdfbd04bc2d66f9fe2e4b2403/crates/rf-glass/src/glass.hlsl) a GLSL 3.30. La textura procede del propio visor. El shader calcula la refracción del borde, dispersión, desenfoque y reflejos. Se usan superficies opacas si el sistema desactiva la transparencia o la GPU no admite el efecto. Véase [licencia MIT](licencias/RustyFiles.txt).
 
 Abrir al iniciar Windows es opcional y comienza desactivado. El interruptor registra la ruta del ejecutable para tu usuario. Si usás el ZIP portátil, desactivalo antes de mover o borrar la carpeta. En Windows, el botón de configuración abre Aplicaciones predeterminadas. Instalá Visor para que aparezca registrado y confirmá las extensiones en Configuración.
 
@@ -105,40 +103,34 @@ Se descartan pedidos obsoletos. Un archivo de imagen puede ocupar hasta 256 MiB,
 
 ## Compilar desde el código fuente
 
-Usá una carpeta con permisos de escritura, PowerShell 7, tar compatible con 7z, Rust estable mediante rustup, Visual Studio o Build Tools con la carga Desarrollo para el escritorio con C++, redistribuibles x64 y SDK de Windows 10/11. Para generar el instalador instalá Inno Setup 7 con el idioma español. La preparación sí requiere internet. Si tar no extrae 7z, extraé libmpv-2.dll del archivo vendor\mpv.7z con 7-Zip en vendor y repetí el script.
+Usá Rust estable MSVC x64, Visual Studio Build Tools con desarrollo de escritorio C++, Windows SDK, curl.exe y tar.exe con soporte 7z. La preparación obtiene mpv y Vulkan, verifica las sumas y localiza las herramientas de MSVC.
 
-    rustup toolchain install stable-x86_64-pc-windows-msvc --component rustfmt --component clippy
-    rustup override set stable-x86_64-pc-windows-msvc
-    .\preparar.ps1
-    cargo fmt --check
-    cargo clippy -- -D warnings
-    cargo test
+    cargo xtask preparar
+    cargo xtask logo
     cargo build --release --locked
-    .\target\release\visor.exe
-    .\licencias.ps1
-    .\empaquetar.ps1 -ISCC "ISCC.exe"
+    cargo xtask empaquetar
 
-Para compilar sin formatos opcionales usá cargo build --release --no-default-features. Para elegirlos de forma individual usá por ejemplo cargo build --release --no-default-features --features jxl,avif. Las características son jxl, avif y raw. rawler usa internamente jxl-oxide aun si se desactiva la apertura independiente de .jxl. El script de paquetes compila la versión completa. Para un instalador personalizado compilá las características deseadas y usá las opciones de ISCC /DSinjxl, /DSinavif o /DSinraw según corresponda, con el ZIP de fuentes ya generado.
+La salida está en dist. El instalador y el desinstalador son programas Rust para Windows por usuario. El paquete incluye la edición portátil, las fuentes y las licencias. El instalador registra los formatos disponibles sin forzar la aplicación predeterminada. Cerrá el visor antes de actualizar. La firma del paquete .visor requiere la clave de distribución original.
 
-Si ISCC.exe no está en PATH, usá su ruta completa. La salida queda en dist. El script de preparación verifica hash, genera mpv.lib con dumpbin y lib.exe y localiza rc.exe. build.rs genera el icono. Los binarios publicados se compilaron con rustc 1.101.0 estable, edition 2024 y MSVC x64. Cargo.lock fija las dependencias. Se consultaron versiones del registro y se comprobó el enlace en Windows 11. eframe 0.38.1 requiere Rust 1.95, windows-sys 0.101.0 requiere 1.85, anyhow 1.0.105 requiere 1.68, image 0.25.10 requiere 1.88, zune-jpeg 0.5.19 requiere 1.77.1, kamadak-exif 0.6.2 requiere 1.60 y rfd 0.18.0 requiere 1.92. libmpv2 7.0.1 y libmpv2-sys 4.0.1 no declaran MSRV. La API nativa probada es 2.7. Se usa windows-sys para las llamadas directas de Win32.
+Para compilar el visor sin los decodificadores opcionales usá cargo build --release --no-default-features. La distribución estándar activa raw, avif y jxl.
 
 ## Pruebas
 
-Las pruebas de Cargo cubren argumentos, orden natural, validación del pipe, caché y medios corruptos. Para las pruebas visuales se necesita Python 3.13, Pillow y pywin32. Cerrá Visor antes de correrlas. Usá un escritorio visible sin ventanas que tapen la prueba. En la raíz del proyecto ejecutá lo siguiente.
+    cargo test --release --locked
+    cargo test --manifest-path tools/Cargo.toml --release --locked
+    cargo xtask prueba fotos
+    cargo xtask prueba nuevos
+    cargo xtask prueba instancia
+    cargo xtask prueba rutas
+    cargo xtask prueba temas
+    cargo xtask prueba hud
+    cargo xtask prueba glass
+    cargo xtask clips
+    cargo xtask prueba formatos
+    cargo xtask prueba video
+    cargo xtask prueba alternar
 
-    python -m pip install pillow pywin32
-    python -X utf8 tests/fotos.py
-    python -X utf8 tests/nuevos.py
-    python -X utf8 tests/instancia.py
-    python -X utf8 tests/rutas.py
-    .\tests\clips.ps1
-    python -X utf8 tests/formatos.py
-    python -X utf8 tests/video.py
-    python -X utf8 tests/alternar.py
-
-clips.ps1 requiere FFmpeg con libx264 y libvpx-vp9 en PATH. El material se genera en vendor. El directorio prototipo conserva la comparación A/B inicial. La aplicación final usa A. Para replicar el prototipo, preparalo en su propia carpeta y generá su clip como indica su README.
-
-Se probaron la ruta local de 300 caracteres con tildes y ñ, EXIF, rotación, pantalla completa, reutilización de ventana, animaciones, los cinco contenedores y navegación después de un archivo dañado. Quedan sin verificar Windows 10, Intel y AMD, red UNC real, cambios de monitor con distinto DPI, percepción del audio en altavoces, todos los atajos en todas las combinaciones, archivos adversarios y uso prolongado.
+Las pruebas de ventana usan un perfil temporal y necesitan un escritorio visible. Las capturas se escriben en target. Para generar clips de prueba se requiere FFmpeg en PATH. Los DNG sintéticos se regeneran con cargo xtask dng. Para comparar ejecutables usá cargo xtask prueba apertura, memoria o frio seguido de las rutas. El prototipo tiene sus instrucciones en prototipo/README.md.
 
 ## Componentes y licencias
 
@@ -146,6 +138,7 @@ Se probaron la ruta local de 300 caracteres con tildes y ñ, EXIF, rotación, pa
 - libmpv-2.dll proviene de https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261210, paquete mpv-dev-x86_64-20261210-git-afd386480c.7z. SHA-256 publicado y verificado del paquete 9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5. SHA-256 de la DLL 0cdea144d82472c0fa7b74e6184d30cbea123d2bcad9f4f8dec9bded4fccb62a.
 - mpv v0.42.0-269-gafd386480, https://github.com/mpv-player/mpv/tree/afd386480c. FFmpeg N-129782-ga08586ab6, https://github.com/FFmpeg/FFmpeg/tree/a08586ab6. La configuración no declara -Dgpl=false. Se trata este binario como GPLv2+. Consultá licencias/mpv-Copyright.txt y los textos GPL y LGPL adjuntos. Las fuentes de terceros se obtienen por separado. [Fuentes de mpv](https://github.com/mpv-player/mpv/archive/afd386480c.tar.gz), [fuentes de FFmpeg](https://github.com/FFmpeg/FFmpeg/archive/a08586ab6.tar.gz), [recetas de compilación y dependencias](https://github.com/shinchiro/mpv-winbuild-cmake/tree/20261210) y [registro de compilación](https://github.com/shinchiro/mpv-winbuild-cmake/actions/runs/48435676886). Cargo.lock fija las demás dependencias de Rust. Se pueden descargar con `cargo vendor --locked`.
 - Los bindings libmpv2 y libmpv2-sys declaran LGPL-2.1. El archivo licencias/Rust.txt reúne versiones, enlaces, licencias y avisos de crates del proyecto.
-- La DLL de mpv requiere el cargador vulkan-1.dll incluso al dibujar con OpenGL. Se incluye el cargador de LunarG VulkanRT x64 1.4.370.0 con su licencia. Se incluye vcruntime140.dll del redistribuible oficial de MSVC bajo los términos de Microsoft Visual Studio. El instalador fue creado con Inno Setup de Jordan Russell y Martijn Laan.
+- La DLL de mpv requiere el cargador vulkan-1.dll incluso al dibujar con OpenGL. Se incluye el cargador de LunarG VulkanRT x64 1.4.370.0 con su licencia. Se incluye vcruntime140.dll del redistribuible oficial de MSVC bajo los términos de Microsoft Visual Studio.
+
 
 

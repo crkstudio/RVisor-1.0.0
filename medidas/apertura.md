@@ -24,9 +24,10 @@ Las cifras de memoria y zoom corresponden a un recorrido separado de ocho cambio
 
 ## Repetir la prueba
 
-Cerrá el visor antes de ejecutar las pruebas con Python, pywin32 y Pillow. Usá los dos ejecutables portátiles descomprimidos con sus DLL. Ejecutá desde la raíz del proyecto con la ventana visible y escala al 100 %.
+Cerrá el visor antes de ejecutar las pruebas. Usá los dos ejecutables portátiles descomprimidos con sus DLL. Ejecutá desde la raíz del proyecto con la ventana visible y escala al 100 %.
 
-```powershell
-python tests/apertura.py C:/Visor140/visor.exe C:/Visor150/visor.exe
-python tests/memoria.py C:/Visor140/visor.exe C:/Visor150/visor.exe
+```text
+cargo xtask prueba apertura C:/Visor140/visor.exe C:/Visor150/visor.exe
+cargo xtask prueba memoria C:/Visor140/visor.exe C:/Visor150/visor.exe
 ```
+

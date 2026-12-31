@@ -22,9 +22,10 @@ El ensayo de RAM se hizo por separado con nueve JPEG, ocho cambios y ocho amplia
 
 ## Reproducción
 
-Con Visor cerrado y Python, pywin32 y Pillow instalados, usá los ejecutables portátiles descomprimidos. Ejecutá desde la raíz del proyecto con la carpeta vendor creada.
+Con Visor cerrado, usá los ejecutables portátiles descomprimidos. Ejecutá desde la raíz del proyecto con la carpeta vendor creada.
 
-```powershell
-python tests/frio.py C:/Visor150/visor.exe C:/Visor160/visor.exe
-python tests/memoria.py C:/Visor150/visor.exe C:/Visor160/visor.exe
+```text
+cargo xtask prueba frio C:/Visor150/visor.exe C:/Visor160/visor.exe
+cargo xtask prueba memoria C:/Visor150/visor.exe C:/Visor160/visor.exe
 ```
+

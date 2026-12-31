@@ -3,3 +3,4 @@ target/
 *.log
 /dist/
 __pycache__/
+/prototipo/vendor/
