@@ -156,6 +156,35 @@ impl Initial {
         }
     }
 }
+// La compilación de Vello puede tardar segundos. Mantener libre el hilo de fotos.
+type VectorJob = (u64, Ready, Option<Box<svg::Engine>>);
+fn vectors(
+    bus: Bus,
+    gpu: eframe::egui_wgpu::RenderState,
+    current: Arc<AtomicU64>,
+) -> mpsc::SyncSender<VectorJob> {
+    let (tx, rx) = mpsc::sync_channel::<VectorJob>(1);
+    thread::spawn(move || {
+        for (id, mut photo, engine) in rx {
+            if current.load(Ordering::Acquire) != id {
+                continue;
+            }
+            let Some(tree) = photo.meta.vector.take() else { continue };
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                svg::Svg::new(&gpu, &tree, engine)
+            }))
+            .unwrap_or_else(|_| Err(anyhow::anyhow!("Error al preparar el SVG en Vello")));
+            if current.load(Ordering::Acquire) == id {
+                bus.send(match result {
+                    Ok(svg) => Event::Photo(id, Ok(photo), Some(svg)),
+                    Err(e) => Event::Photo(id, Err(e), None),
+                });
+            }
+        }
+    });
+    tx
+}
+
 pub struct Loader {
     initial: Option<Initial>,
     tx: Sender<(u64, Job)>,
@@ -168,7 +197,6 @@ impl Loader {
         bus: Bus,
         gpu: eframe::egui_wgpu::RenderState,
         initial: Option<Initial>,
-        start_svg: bool,
     ) -> Self {
         let max = gpu.device.limits().max_texture_dimension_2d;
         let bounds = initial
@@ -203,7 +231,7 @@ impl Loader {
                             cache.items.clear();
                             screen = *bounds;
                         }
-                    cache.get(path, stamp).cloned()
+                        cache.get(path, stamp).cloned()
                     };
                     if let Some(ready) = hit {
                         display.send(Event::Photo(id, Ok(ready), None));
@@ -217,14 +245,8 @@ impl Loader {
         });
         let current = latest.clone();
         thread::spawn(move || {
-            // Compilar en paralelo con la creación de la ventana y la lectura inicial.
-            let mut engine = if start_svg {
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| svg::Engine::new(&gpu)))
-                    .ok()
-                    .and_then(Result::ok)
-            } else {
-                None
-            };
+            let mut engine = None;
+            let mut vector_tx = None;
             let mut pending = VecDeque::new();
             loop {
                 let job = if pending.is_empty() {
@@ -235,9 +257,7 @@ impl Loader {
                 let (id, path, screen, show, first) = match job {
                     Some((id, _, _)) if id != current.load(Ordering::Acquire) => continue,
                     Some((id, Job::Show(path, _, first, previous), screen)) => {
-                        if previous.is_some() || args::extension(&path) != "svg" {
-                            engine = previous;
-                        }
+                        engine = previous;
                         pending.clear();
                         (id, path, screen, true, first)
                     }
@@ -340,26 +360,36 @@ impl Loader {
                         });
                     }
                 }
-                if show {
-                    let mut svg = None;
-                    let r = r.and_then(|mut photo| {
-                        if let Some(tree) = photo.meta.vector.take() {
-                            svg = Some(
-                                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                    svg::Svg::new(&gpu, &tree, engine.take())
-                                }))
-                                .map_err(|_| {
-                                    anyhow::anyhow!("Error al preparar el SVG en Vello")
-                                })??,
-                            );
-                        }
-                        Ok(photo)
-                    });
-                    if valid() {
-                        bus.send(Event::Photo(id, r, svg));
-                    }
-                } else {
+                if !show {
                     bus.1.request_repaint();
+                    continue;
+                }
+                match r {
+                    Ok(photo) if photo.meta.vector.is_some() => {
+                        if engine.is_none() {
+                            let tree = photo.meta.vector.as_ref().unwrap();
+                            let bounds = [screen[0].min(1280), screen[1].min(960)];
+                            if let Ok(Ok(image)) = std::panic::catch_unwind(
+                                std::panic::AssertUnwindSafe(|| photo::SvgView::fit(tree, bounds)),
+                            ) && valid() {
+                                let mut preview = photo.clone();
+                                preview.meta.vector = None;
+                                preview.meta.preview = true;
+                                preview.first = bus.1.load_texture("Vista SVG", image, egui::TextureOptions::LINEAR);
+                                bus.send(Event::Photo(id, Ok(preview), None));
+                            }
+                        }
+                        if valid() {
+                            let tx = vector_tx.get_or_insert_with(|| {
+                                vectors(bus.clone(), gpu.clone(), current.clone())
+                            });
+                            if tx.send((id, photo, engine.take())).is_err() {
+                                bus.send(Event::Photo(id, Err(anyhow::anyhow!("Se interrumpió Vello")), None));
+                            }
+                        }
+                    }
+                    result if valid() => bus.send(Event::Photo(id, result, None)),
+                    _ => {}
                 }
             }
         });

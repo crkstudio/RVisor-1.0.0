@@ -314,6 +314,19 @@ pub struct SvgView {
     pub origin: [f32; 2],
 }
 impl SvgView {
+    pub fn fit(tree: &resvg::usvg::Tree, max: [u32; 2]) -> Result<ColorImage> {
+        let size = tree.size();
+        let scale = (max[0] as f32 / size.width())
+            .min(max[1] as f32 / size.height())
+            .min(1.);
+        let [w, h] = [size.width(), size.height()].map(|v| (v * scale).ceil() as u32);
+        Self {
+            size: [w.min(max[0]), h.min(max[1])],
+            extent: [size.width() * scale, size.height() * scale],
+            origin: [0.; 2],
+        }
+        .render(tree)
+    }
     pub fn render(self, tree: &resvg::usvg::Tree) -> Result<ColorImage> {
         use resvg::tiny_skia::{PixmapMut, Transform};
         let [w, h] = self.size;
@@ -397,16 +410,7 @@ impl Decoder for Svg {
         let size = tree.size();
         let original = [size.width(), size.height()].map(|v| v.ceil() as u32);
         check(original[0], original[1])?;
-        let scale = (max[0] as f32 / size.width())
-            .min(max[1] as f32 / size.height())
-            .min(1.);
-        let [w, h] = [size.width(), size.height()].map(|v| (v * scale).ceil() as u32);
-        let image = SvgView {
-            size: [w.min(max[0]), h.min(max[1])],
-            extent: [size.width() * scale, size.height() * scale],
-            origin: [0.; 2],
-        }
-        .render(&tree)?;
+        let image = SvgView::fit(&tree, max)?;
         Ok(Decoded {
             frames: vec![(Arc::new(image), Duration::ZERO)],
             meta: Meta {

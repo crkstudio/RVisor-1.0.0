@@ -259,12 +259,17 @@ impl App {
                             if svg.as_ref().is_some_and(|s| s.incomplete) {
                                 self.hud.notice("Algunos efectos SVG no son compatibles con Vello".into());
                             }
+                            let vector_ready = replacing_preview && svg.is_some();
                             self.svg = svg;
                             self.detail = None;
                             self.meta = f.meta.clone();
                             self.next = Instant::now() + f.delay;
                             self.glass.bright = f.bright;
-                            self.remember(std::mem::take(&mut f.thumb));
+                            if vector_ready {
+                                self.measured = false;
+                            } else {
+                                self.remember(std::mem::take(&mut f.thumb));
+                            }
                             self.base = Some(f);
                             self.animation = None;
                             self.frame = 0;
@@ -650,8 +655,10 @@ impl eframe::App for App {
         self.hud.flush_history(Some(ui.ctx()));
         if self.bench && !self.measured && self.base.is_some() && media_frame.is_some() {
             self.measure(&format!(
-                "{} {}x{}",
-                self.meta.format, self.meta.size[0], self.meta.size[1]
+                "{}{} {}x{}",
+                self.meta.format,
+                if self.svg.is_some() { " vector" } else if self.meta.preview { " previa" } else { "" },
+                self.meta.size[0], self.meta.size[1]
             ));
         }
     }
@@ -730,8 +737,7 @@ fn run() -> Result<()> {
             let (tx, rx) = mpsc::channel();
             let bus = Bus(tx, cc.egui_ctx.clone());
             let gpu = cc.wgpu_render_state.as_ref().context("Falta wgpu")?;
-            let start_svg = path.as_ref().is_some_and(|p| args::extension(p) == "svg");
-            let loader = cache::Loader::new(bus.clone(), gpu.clone(), initial, start_svg);
+            let loader = cache::Loader::new(bus.clone(), gpu.clone(), initial);
             hud::fonts(&cc.egui_ctx);
             let video = video::Player::new(bus.clone(), gpu.clone());
             instance.listen(bus.clone())?;
