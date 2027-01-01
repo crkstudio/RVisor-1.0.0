@@ -68,7 +68,7 @@ impl Window {
         self.items.retain(|e| e.path != entry.path);
         self.items.push_front(entry);
         while self.items.len() > 5
-            || self.items.iter().map(|e| e.photo.bytes()).sum::<usize>() > 512 * 1024 * 1024
+            || self.items.iter().map(|e| e.photo.bytes()).sum::<usize>() > 32 * 1024 * 1024
         {
             self.items.pop_back();
         }
@@ -96,6 +96,8 @@ enum Job {
     Show(PathBuf, [u32; 2], Option<Initial>),
     Preload(PathBuf, Vec<PathBuf>),
     Detail(PathBuf),
+    Vector(Arc<resvg::usvg::Tree>, photo::SvgView),
+    Clear,
 }
 
 // La primera foto se procesa mientras Windows y eframe crean la ventana.
@@ -235,6 +237,26 @@ impl Loader {
                         bus.1.request_repaint();
                         continue;
                     }
+                    Some((_, Job::Clear, _)) => {
+                        pending.clear();
+                        cache
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .items
+                            .clear();
+                        bus.1.request_repaint();
+                        continue;
+                    }
+                    Some((id, Job::Vector(tree, view), _)) => {
+                        let image = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            view.render(&tree)
+                        }))
+                        .unwrap_or_else(|_| Err(anyhow::anyhow!("Error al dibujar el SVG")));
+                        if id == current.load(Ordering::Acquire) {
+                            bus.send(Event::Vector(id, view, image));
+                        }
+                        continue;
+                    }
                     Some((id, Job::Detail(path), _)) => {
                         let r =
                             photo::load(&path, [max; 2], |_| id == current.load(Ordering::Acquire));
@@ -294,7 +316,10 @@ impl Loader {
                     continue;
                 }
                 let r = result.and_then(|d| Ready::upload(&bus.1, d));
-                if let Ok(photo) = &r {
+                if let Ok(photo) = &r
+                    && photo.meta.vector.is_none()
+                    && photo.rest.is_empty()
+                {
                     let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
                     if valid() {
                         cache.put(Entry {
@@ -336,7 +361,19 @@ impl Loader {
         let _ = self.tx.send((id, Job::Show(path, self.screen, first)));
     }
     pub fn preload(&self, id: u64, path: PathBuf, paths: Vec<PathBuf>) {
+        let paths = paths
+            .into_iter()
+            .take(2)
+            .filter(|p| matches!(args::extension(p).as_str(), "jpg" | "jpeg" | "bmp" | "qoi"))
+            .collect();
         let _ = self.tx.send((id, Job::Preload(path, paths)));
+    }
+    pub fn clear(&self, id: u64) {
+        self.latest.store(id, Ordering::Release);
+        let _ = self.tx.send((id, Job::Clear));
+    }
+    pub fn vector(&self, id: u64, tree: Arc<resvg::usvg::Tree>, view: photo::SvgView) {
+        let _ = self.tx.send((id, Job::Vector(tree, view)));
     }
     pub fn detail(&self, id: u64, path: PathBuf) {
         let _ = self.tx.send((id, Job::Detail(path)));

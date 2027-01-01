@@ -4,46 +4,88 @@ use eframe::{
     egui_wgpu,
 };
 use wgpu::util::DeviceExt;
-pub const BACKDROP: Color32 = Color32::from_rgba_premultiplied(7, 7, 9, 105);
+use windows_sys::Win32::{Graphics::Dwm::*, UI::WindowsAndMessaging::*};
 
 pub struct Chrome {
+    hwnd: isize,
+    composition: bool,
     custom_frame: bool,
     requested: Option<bool>,
     acrylic: bool,
 }
 
 impl Chrome {
-    pub fn new(custom_frame: bool) -> Self {
-        Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, custom_frame: bool, composition: bool) -> Self {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let hwnd = match cc.window_handle().map(|h| h.as_raw()) {
+            Ok(RawWindowHandle::Win32(win)) => win.hwnd.get(),
+            _ => 0,
+        };
+        let chrome = Self {
+            hwnd,
+            composition,
             custom_frame,
             requested: None,
             acrylic: false,
+        };
+        if hwnd != 0 {
+            chrome.set(DWMWA_TRANSITIONS_FORCEDISABLED, 1);
+            chrome.set(DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
+            if composition {
+                // DirectComposition ya presenta el contenido, sin un segundo fondo de Windows.
+                unsafe {
+                    let style = GetWindowLongW(hwnd as _, GWL_EXSTYLE);
+                    SetWindowLongW(
+                        hwnd as _,
+                        GWL_EXSTYLE,
+                        style | WS_EX_NOREDIRECTIONBITMAP as i32,
+                    );
+                }
+            }
+        }
+        chrome
+    }
+
+    fn set(&self, attr: i32, value: i32) -> bool {
+        unsafe {
+            DwmSetWindowAttribute(
+                self.hwnd as _,
+                attr as u32,
+                std::ptr::from_ref(&value).cast(),
+                4,
+            ) >= 0
         }
     }
 
-    pub fn sync(
-        &mut self,
-        ui: &egui::Ui,
-        frame: &eframe::Frame,
-        custom_frame: bool,
-        enabled: bool,
-    ) -> bool {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        use windows_sys::Win32::UI::WindowsAndMessaging::*;
-        use windows_sys::Win32::{Graphics::Dwm::*, UI::Controls::MARGINS};
+    pub fn hide(&self) {
+        if self.hwnd != 0 {
+            unsafe {
+                ShowWindow(self.hwnd as _, SW_HIDE);
+            }
+        }
+    }
+
+    pub fn background(&self, solid: Color32) -> Color32 {
+        if self.acrylic {
+            Color32::from_rgba_premultiplied(12, 13, 15, 145)
+        } else {
+            solid
+        }
+    }
+
+    pub fn sync(&mut self, ui: &egui::Ui, custom_frame: bool, enabled: bool) {
+        use windows_sys::Win32::UI::Controls::MARGINS;
         if self.custom_frame != custom_frame {
             self.custom_frame = custom_frame;
             ui.ctx()
                 .send_viewport_cmd(egui::ViewportCommand::Decorations(!custom_frame));
             ui.ctx().request_repaint();
         }
-        let Ok(handle) = frame.window_handle() else {
-            return false;
-        };
-        let RawWindowHandle::Win32(win) = handle.as_raw() else {
-            return false;
-        };
-        let hwnd = win.hwnd.get() as _;
+        if self.hwnd == 0 {
+            return;
+        }
+        let hwnd = self.hwnd as _;
+        let enabled = enabled && self.composition;
         // winit conserva WS_CAPTION incluso sin decoraciones y puede volver a
         // aplicarlo al maximizar. Con el marco extendido DWM dibuja otra botonera.
         // Mantener el borde de redimensionado y los estilos de minimizar/maximizar.
@@ -71,34 +113,28 @@ impl Chrome {
             }
         }
         if self.requested == Some(enabled) {
-            return self.acrylic;
+            return;
         }
-        // El HWND pertenece al Frame y se usa únicamente durante esta llamada.
-        let set = |attr: i32, value: i32| unsafe {
-            DwmSetWindowAttribute(hwnd, attr as u32, std::ptr::from_ref(&value).cast(), 4) >= 0
-        };
         self.requested = Some(enabled);
         self.acrylic = false;
         if enabled {
-            set(DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
             let margins = MARGINS {
                 cxLeftWidth: -1,
                 cxRightWidth: -1,
                 cyTopHeight: -1,
                 cyBottomHeight: -1,
             };
-            if set(DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW)
+            if self.set(DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW)
                 && unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) } >= 0
             {
                 self.acrylic = true;
-                return true;
+                return;
             }
         }
-        set(DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_AUTO);
+        self.set(DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE);
         unsafe {
             DwmExtendFrameIntoClientArea(hwnd, &MARGINS::default());
         }
-        false
     }
 }
 
@@ -195,6 +231,7 @@ pub struct Glass {
     pub bright: bool,
     pub solid: bool,
     pipeline: Option<wgpu::RenderPipeline>,
+    sampler: Option<wgpu::Sampler>,
     pub layer: Option<Layer>,
 }
 impl Glass {
@@ -219,11 +256,16 @@ impl Glass {
             pipeline: pipeline.clone(),
             device: gpu.device.clone(),
             view: texture.create_view(&Default::default()),
-            sampler: gpu.device.create_sampler(&wgpu::SamplerDescriptor {
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
-                ..Default::default()
-            }),
+            sampler: self
+                .sampler
+                .get_or_insert_with(|| {
+                    gpu.device.create_sampler(&wgpu::SamplerDescriptor {
+                        mag_filter: wgpu::FilterMode::Linear,
+                        min_filter: wgpu::FilterMode::Linear,
+                        ..Default::default()
+                    })
+                })
+                .clone(),
             frame,
             angle,
             flip,

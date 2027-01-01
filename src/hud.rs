@@ -424,6 +424,11 @@ impl App {
         if self.is_video {
             self.video.open(None, self.request);
         }
+        self.loader.clear(self.request);
+        self.vector = None;
+        self.meta = Default::default();
+        self.glass.reset();
+        self.scan_pending = false;
         self.path = None;
         self.is_video = false;
         self.tex = None;

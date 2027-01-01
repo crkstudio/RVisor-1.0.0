@@ -50,6 +50,7 @@ enum Event {
     Open(PathBuf),
     Photo(u64, Result<cache::Ready>),
     Detail(u64, Result<photo::Decoded>),
+    Vector(u64, photo::SvgView, Result<egui::ColorImage>),
     Folder(PathBuf, Vec<PathBuf>),
 }
 #[derive(Clone)]
@@ -82,6 +83,7 @@ struct App {
     request: u64,
     base: Option<cache::Ready>,
     detail: Option<cache::Ready>,
+    vector: Option<(photo::SvgView, egui::TextureHandle)>,
     requested: bool,
     detail_failed: bool,
     meta: photo::Meta,
@@ -134,6 +136,7 @@ impl App {
         }
         self.path = Some(p.clone());
         self.base = None;
+        self.vector = None;
         self.detail = None;
         self.requested = false;
         self.detail_failed = false;
@@ -254,6 +257,8 @@ impl App {
                 Event::Photo(id, r) if id == self.request => {
                     match r {
                         Ok(f) => {
+                            self.vector = None;
+                            self.detail = None;
                             self.meta = f.meta.clone();
                             self.next = Instant::now() + f.delay;
                             self.glass.bright = f.bright;
@@ -272,6 +277,27 @@ impl App {
                     self.bus.1.request_repaint();
                     if self.meta.preview {
                         break;
+                    }
+                }
+                Event::Vector(id, view, result) if id == self.request => {
+                    self.requested = false;
+                    match result {
+                        Ok(image) => {
+                            let opts = egui::TextureOptions::LINEAR;
+                            if let Some((old, tex)) = &mut self.vector
+                                && old.size == view.size
+                            {
+                                tex.set_partial([0, 0], image, opts);
+                                *old = view;
+                            } else {
+                                self.vector =
+                                    Some((view, self.bus.1.load_texture("SVG", image, opts)));
+                            }
+                        }
+                        Err(e) => {
+                            let _ = self.log.send(format!("SVG: {e}"));
+                            self.detail_failed = true;
+                        }
                     }
                 }
                 Event::Detail(id, r) if id == self.request => {
@@ -413,8 +439,31 @@ impl App {
         {
             self.offset += ui.input(|i| i.pointer.delta());
         }
+        let mut frame = egui::Rect::from_center_size(rect.center() + self.offset, size * factor);
+        if let Some(tree) = &self.meta.vector {
+            let dpi = ui.ctx().pixels_per_point();
+            let extent = frame.size() * dpi;
+            let [w, h] = base.first.resolution();
+            let mut texture = &base.first;
+            if extent.x > w as f32 + 0.01 || extent.y > h as f32 + 0.01 {
+                let (crop, view) =
+                    svg_crop(frame, ui.max_rect(), self.rotation, self.hud.flip, dpi)?;
+                if let Some((_, tex)) = self.vector.as_ref().filter(|(old, _)| *old == view) {
+                    texture = tex;
+                    frame = crop;
+                } else if !self.requested && !self.detail_failed {
+                    self.requested = true;
+                    self.loader.vector(self.request, tree.clone(), view);
+                }
+            } else {
+                self.vector = None;
+                self.detail_failed = false;
+            }
+            self.tex = Some(texture.clone());
+        }
         let fit = (rect.size() / rotated).min_elem().min(1.);
-        let needs_detail = self.zoom.is_some()
+        let needs_detail = self.meta.vector.is_none()
+            && self.zoom.is_some()
             && factor > fit
             && !self.meta.preview
             && base.first.resolution() != self.meta.size.map(|d| d as usize);
@@ -427,7 +476,7 @@ impl App {
             self.requested = true;
             self.loader.detail(self.request, path);
         }
-        if !needs_detail {
+        if !needs_detail && self.meta.vector.is_none() {
             self.detail_failed = false;
         }
         if !needs_detail && self.detail.take().is_some() {
@@ -462,7 +511,6 @@ impl App {
                 )
             }
         });
-        let frame = egui::Rect::from_center_size(rect.center() + self.offset, size * factor);
         let image = egui::Image::new(&*tex).uv(if self.hud.flip {
             egui::Rect::from_min_max(egui::pos2(1., 0.), egui::pos2(0., 1.))
         } else {
@@ -481,9 +529,50 @@ impl App {
         Some(frame)
     }
 }
+// Recortar en coordenadas del SVG antes de aplicar el giro y el espejo del visor.
+fn svg_crop(
+    frame: egui::Rect,
+    window: egui::Rect,
+    rotation: u32,
+    flip: bool,
+    dpi: f32,
+) -> Option<(egui::Rect, photo::SvgView)> {
+    let turn = |v: Vec2, n: u32| match n % 4 {
+        1 => egui::vec2(-v.y, v.x),
+        2 => -v,
+        3 => egui::vec2(v.y, -v.x),
+        _ => v,
+    };
+    let center = frame.center();
+    let visible = egui::Rect::from_center_size(
+        center + turn(window.center() - center, 4 - rotation % 4),
+        turn(window.size(), rotation).abs(),
+    );
+    let crop = visible.intersect(frame);
+    if !crop.is_positive() {
+        return None;
+    }
+    let x = if flip {
+        frame.right() - crop.right()
+    } else {
+        crop.left() - frame.left()
+    };
+    let size = (crop.size() * dpi).ceil();
+    let view = photo::SvgView {
+        size: [size.x as u32, size.y as u32],
+        extent: (frame.size() * dpi).into(),
+        origin: [x * dpi, (crop.top() - frame.top()) * dpi],
+    };
+    let target =
+        egui::Rect::from_center_size(center + turn(crop.center() - center, rotation), crop.size());
+    Some((target, view))
+}
+
 impl eframe::App for App {
     fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
-        [0.; 4]
+        self.chrome
+            .background(self.settings.theme.bg())
+            .to_normalized_gamma_f32()
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -531,11 +620,8 @@ impl eframe::App for App {
         let theme = self.settings.theme;
         let home = !self.settings.open && (self.path.is_none() || !self.error.is_empty());
         let glass = theme == settings::Theme::Glass;
-        let acrylic = self
-            .chrome
-            .sync(ui, frame, home || glass, glass && !self.glass.solid);
-        let background = if acrylic { glass::BACKDROP } else { theme.bg() };
-        ui.painter().rect_filled(ui.max_rect(), 0, background);
+        self.chrome
+            .sync(ui, home || glass, glass && !self.glass.solid);
         let media = !home && !self.settings.open;
         let mut media_frame = None;
         let mut rotation = self.rotation;
@@ -567,7 +653,7 @@ impl eframe::App for App {
         self.glass.layer = None;
         if media
             && glass
-            && acrylic
+            && !self.glass.solid
             && alpha > 0.
             && !self.hud.hidden
             && !self.downloads.open
@@ -610,6 +696,7 @@ impl eframe::App for App {
         }
     }
     fn on_exit(&mut self) {
+        self.chrome.hide();
         self.video.shutdown();
     }
 }
@@ -630,7 +717,7 @@ fn run() -> Result<()> {
         return Ok(());
     };
     let initial = path.clone().and_then(cache::Initial::start);
-    let options = eframe::NativeOptions {
+    let mut options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
         viewport: egui::ViewportBuilder::default()
             .with_icon(egui::IconData {
@@ -645,6 +732,36 @@ fn run() -> Result<()> {
             .with_drag_and_drop(true),
         ..Default::default()
     };
+    options.wgpu_options.surface = eframe::egui_wgpu::SurfaceConfig::LOW_LATENCY;
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+        use std::sync::Arc;
+        setup
+            .instance_descriptor
+            .backend_options
+            .dx12
+            .presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
+        // Preferir composición nativa sin forzar un adaptador por software sobre otra GPU.
+        setup.native_adapter_selector = Some(Arc::new(|adapters, surface| {
+            adapters
+                .iter()
+                .filter(|a| surface.is_none_or(|s| a.is_surface_supported(s)))
+                .min_by_key(|a| {
+                    let info = a.get_info();
+                    (
+                        info.device_type == wgpu::DeviceType::Cpu,
+                        info.backend != wgpu::Backend::Dx12,
+                        info.device_type != wgpu::DeviceType::IntegratedGpu,
+                    )
+                })
+                .cloned()
+                .ok_or_else(|| "No hay una GPU compatible".to_owned())
+        }));
+        let descriptor = setup.device_descriptor.clone();
+        setup.device_descriptor = Arc::new(move |adapter| wgpu::DeviceDescriptor {
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
+            ..descriptor(adapter)
+        });
+    }
     eframe::run_native(
         "Visor",
         options,
@@ -670,7 +787,11 @@ fn run() -> Result<()> {
                     egui::TextureOptions::LINEAR,
                 ),
                 glass: glass::Glass::default(),
-                chrome: glass::Chrome::new(path.is_none()),
+                chrome: glass::Chrome::new(
+                    cc,
+                    path.is_none(),
+                    gpu.adapter.get_info().backend == wgpu::Backend::Dx12,
+                ),
                 hud: hud::Hud::new(),
                 settings: Default::default(),
                 scale: 1.,
@@ -681,6 +802,7 @@ fn run() -> Result<()> {
                 request: 0,
                 base: None,
                 detail: None,
+                vector: None,
                 requested: false,
                 detail_failed: false,
                 meta: Default::default(),

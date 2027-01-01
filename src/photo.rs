@@ -83,6 +83,7 @@ fn frames(iter: image::Frames<'_>, max: [u32; 2]) -> Result<Photo> {
 
 #[derive(Clone, Default)]
 pub struct Meta {
+    pub vector: Option<Arc<resvg::usvg::Tree>>,
     pub preview: bool,
     pub size: [u32; 2],
     pub camera: String,
@@ -216,6 +217,34 @@ impl Decoder for Png {
     }
 }
 use image::ImageFormat as F;
+#[derive(Clone, Copy, PartialEq)]
+pub struct SvgView {
+    pub size: [u32; 2],
+    pub extent: [f32; 2],
+    pub origin: [f32; 2],
+}
+impl SvgView {
+    pub fn render(self, tree: &resvg::usvg::Tree) -> Result<ColorImage> {
+        use resvg::tiny_skia::{PixmapMut, Transform};
+        let [w, h] = self.size;
+        check(w, h)?;
+        let mut image =
+            ColorImage::filled([w as usize, h as usize], eframe::egui::Color32::TRANSPARENT);
+        let mut target = PixmapMut::from_bytes(bytemuck::cast_slice_mut(image.pixels_mut()), w, h)
+            .context("Tamaño SVG inválido")?;
+        let scale = Transform::from_row(
+            self.extent[0] / tree.size().width(),
+            0.,
+            0.,
+            self.extent[1] / tree.size().height(),
+            -self.origin[0],
+            -self.origin[1],
+        );
+        resvg::render(tree, scale, &mut target);
+        Ok(image)
+    }
+}
+
 struct Svg;
 impl Decoder for Svg {
     fn name(&self) -> &'static str {
@@ -228,20 +257,14 @@ impl Decoder for Svg {
             .starts_with(b"<")
     }
     fn decode(&self, data: &[u8], max: [u32; 2], _: Orientation) -> Result<Decoded> {
-        use resvg::{tiny_skia, usvg};
-        static FONTS: std::sync::LazyLock<Arc<usvg::fontdb::Database>> =
-            std::sync::LazyLock::new(|| {
-                let mut db = usvg::fontdb::Database::new();
-                db.load_system_fonts();
-                Arc::new(db)
-            });
-        let mut opts = usvg::Options {
-            fontdb: FONTS.clone(),
-            ..Default::default()
-        };
+        let xml = std::str::from_utf8(data)?;
+        let mut opts = resvg::usvg::Options::default();
+        if xml.contains("<text") || xml.contains(":text") {
+            opts.fontdb_mut().load_system_fonts();
+        }
         // Sólo se admiten imágenes incorporadas, nunca rutas del disco ni de red.
         opts.image_href_resolver.resolve_string = Box::new(|_, _| None);
-        let tree = usvg::Tree::from_str(std::str::from_utf8(data)?, &opts)?;
+        let tree = resvg::usvg::Tree::from_str(xml, &opts)?;
         let size = tree.size();
         let original = [size.width(), size.height()].map(|v| v.ceil() as u32);
         check(original[0], original[1])?;
@@ -249,21 +272,17 @@ impl Decoder for Svg {
             .min(max[1] as f32 / size.height())
             .min(1.);
         let [w, h] = [size.width(), size.height()].map(|v| (v * scale).ceil() as u32);
-        let mut pixmap =
-            tiny_skia::Pixmap::new(w.min(max[0]), h.min(max[1])).context("Tamaño SVG inválido")?;
-        resvg::render(
-            &tree,
-            tiny_skia::Transform::from_scale(scale, scale),
-            &mut pixmap.as_mut(),
-        );
-        let image = ColorImage::from_rgba_premultiplied(
-            [pixmap.width() as usize, pixmap.height() as usize],
-            pixmap.data(),
-        );
+        let image = SvgView {
+            size: [w.min(max[0]), h.min(max[1])],
+            extent: [size.width() * scale, size.height() * scale],
+            origin: [0.; 2],
+        }
+        .render(&tree)?;
         Ok(Decoded {
             frames: vec![(Arc::new(image), Duration::ZERO)],
             meta: Meta {
                 size: original,
+                vector: Some(Arc::new(tree)),
                 ..Default::default()
             },
         })

@@ -11,9 +11,9 @@
 Abrí una foto, recorré la carpeta con las flechas y reproducí videos en la misma ventana.<br>
 Convertí imágenes sin tocar los originales.
 
-**[Descargar instalador](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.15.0/Visor-1.15.0-x64.exe)** · **[Descargar ZIP portátil](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.15.0/Visor-1.15.0-portatil-x64.zip)**
+**[Descargar instalador](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.15.1/Visor-1.15.1-x64.exe)** · **[Descargar ZIP portátil](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.15.1/Visor-1.15.1-portatil-x64.zip)**
 
-[Versión 1.15.0](https://github.com/crkstudio/RVisor-1.0.0/releases/tag/v1.15.0) · [Última versión](https://github.com/crkstudio/RVisor-1.0.0/releases/latest) · [Sumas SHA-256](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.15.0/SHA256-1.15.0.txt) · [GPL-3.0-or-later](LICENSE)
+[Versión 1.15.1](https://github.com/crkstudio/RVisor-1.0.0/releases/tag/v1.15.1) · [Última versión](https://github.com/crkstudio/RVisor-1.0.0/releases/latest) · [Sumas SHA-256](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.15.1/SHA256-1.15.1.txt) · [GPL-3.0-or-later](LICENSE)
 
 </div>
 
@@ -33,7 +33,7 @@ Convertí imágenes sin tocar los originales.
 
 ## Instalación y uso
 
-Ejecutá Visor-1.15.0-x64.exe. Se instala para tu usuario en %LOCALAPPDATA%\Programs\VisorRust y crea un acceso en Inicio. Al terminar podés abrir Configuración → Aplicaciones → Aplicaciones predeterminadas y elegir Visor para las extensiones que quieras. El instalador no establece valores UserChoice. Podés desinstalar desde Aplicaciones instaladas.
+Ejecutá Visor-1.15.1-x64.exe. Se instala para tu usuario en %LOCALAPPDATA%\Programs\VisorRust y crea un acceso en Inicio. Al terminar podés abrir Configuración → Aplicaciones → Aplicaciones predeterminadas y elegir Visor para las extensiones que quieras. El instalador no establece valores UserChoice. Podés desinstalar desde Aplicaciones instaladas.
 
 La edición portátil se usa extrayendo todo el ZIP a una carpeta y ejecutando visor.exe. Mantené las tres DLL al lado del ejecutable. Abrí una foto o video con Ctrl+O, arrastralo a la ventana o ejecutá visor.exe "C:\Fotos\vacaciones 1.jpg". Una segunda apertura reutiliza la ventana de la sesión. Ambas ediciones comparten volumen y registro. La desinstalación conserva las preferencias personales.
 
@@ -114,7 +114,7 @@ Para mantenimiento, el código de examples/publicar.rs usa la clave de usuario V
 
 Pasá --benchmark al primer proceso para registrar las aperturas en %LOCALAPPDATA%\VisorRust\visor.log y en la salida redirigida. El registro rota al superar 1 MiB y conserva una copia. El volumen se guarda en volumen.txt. El tiempo interno de fotos llega hasta la solicitud de textura. El de videos llega hasta la recepción de PlaybackRestart. Para medir la presentación visible usamos además un proceso externo que comprueba los píxeles de la ventana con PrintWindow.
 
-La ventana de cinco fotos incluye la actual y dos por lado. Al llegar a los extremos se completa con fotos del otro lado. Se omiten los videos en la precarga. Cada foto se ajusta a los píxeles físicos del monitor con su orientación, sin ampliar las pequeñas. La caché LRU tiene un límite adicional de 512 MiB para texturas de las vistas y cuadros de animación. El límite excluye buffers temporales del decodificador, el detalle de zoom, el controlador gráfico y el video.
+RVisor precarga hasta dos imágenes cercanas en formato JPG, JPEG, BMP o QOI. La caché guarda hasta 32 MiB de texturas de imágenes estáticas y se vacía al volver al inicio. Este límite excluye las imágenes activas, los búferes del decodificador, el detalle de zoom, la memoria del controlador gráfico y el video. Para los SVG, RVisor conserva los trazados y redibuja la zona visible al nivel de zoom actual.
 
 Al ampliar, se ve enseguida la textura disponible. Solo si está reducida, Visor vuelve a leer el archivo para cargar el detalle original hasta el límite de la GPU. Al ajustar o navegar, libera la textura de detalle. El porcentaje usa las dimensiones originales. La decodificación puede generar temporalmente el raster completo incluso al crear la vista de pantalla. Las fotos estáticas no conservan esa copia ni la vista en RAM tras la transferencia. En GIF y WebP animados se conservan los cuadros adicionales para repetir la animación.
 

@@ -11,9 +11,9 @@
 Open a photo, browse the folder with the arrow keys, and play videos in the same window.<br>
 Convert images while keeping the originals intact.
 
-**[Download installer](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.15.0/Visor-1.15.0-x64.exe)** · **[Download portable ZIP](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.15.0/Visor-1.15.0-portatil-x64.zip)**
+**[Download installer](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.15.1/Visor-1.15.1-x64.exe)** · **[Download portable ZIP](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.15.1/Visor-1.15.1-portatil-x64.zip)**
 
-[Version 1.15.0](https://github.com/crkstudio/RVisor-1.0.0/releases/tag/v1.15.0) · [Latest release](https://github.com/crkstudio/RVisor-1.0.0/releases/latest) · [SHA-256 checksums](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.15.0/SHA256-1.15.0.txt) · [GPL-3.0-or-later](LICENSE)
+[Version 1.15.1](https://github.com/crkstudio/RVisor-1.0.0/releases/tag/v1.15.1) · [Latest release](https://github.com/crkstudio/RVisor-1.0.0/releases/latest) · [SHA-256 checksums](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.15.1/SHA256-1.15.1.txt) · [GPL-3.0-or-later](LICENSE)
 
 </div>
 
@@ -33,7 +33,7 @@ Convert images while keeping the originals intact.
 
 ## Installation and usage
 
-Run `Visor-1.15.0-x64.exe` to install RVisor for your account in `%LOCALAPPDATA%\Programs\VisorRust` and add a Start menu shortcut. To associate file types with Visor, open **Settings → Apps → Default apps** in Windows. The installer leaves `UserChoice` values unchanged. You can uninstall Visor from **Installed apps**.
+Run `Visor-1.15.1-x64.exe` to install RVisor for your account in `%LOCALAPPDATA%\Programs\VisorRust` and add a Start menu shortcut. To associate file types with Visor, open **Settings → Apps → Default apps** in Windows. The installer leaves `UserChoice` values unchanged. You can uninstall Visor from **Installed apps**.
 
 For the portable edition, extract the entire ZIP into a folder and run `visor.exe`. Keep all three DLLs next to the executable. Open a photo or video with **Ctrl + O**, drag it into the window, or run `visor.exe "C:\Photos\vacation 1.jpg"`. Opening another file reuses the same window in your session. Both editions share the volume setting and log. Uninstalling preserves your preferences.
 
@@ -117,7 +117,7 @@ For release maintenance, `examples/publicar.rs` uses the `VisorRust.Distribucion
 
 Pass `--benchmark` to the first process to log file opening times to `%LOCALAPPDATA%\VisorRust\visor.log` and redirected output. The log rotates above 1 MiB and retains one backup. RVisor saves the volume setting in `volumen.txt`. Internal photo timing ends at the texture request. Video timing ends when RVisor receives `PlaybackRestart`. To measure when content actually appears, we also use an external process that checks the window pixels with PrintWindow.
 
-RVisor preloads two photos on either side of the current one. It wraps around at folder boundaries and skips videos. Each photo fits the monitor's physical pixels, accounting for orientation and leaving smaller images at their original size. The LRU cache also caps preview textures and animation frames at 512 MiB. This excludes temporary decoder buffers, zoom detail, graphics driver memory, and video.
+RVisor preloads up to two nearby JPG, JPEG, BMP or QOI images. The cache holds up to 32 MiB of still image textures and clears when you return home. This limit excludes active images, decoder buffers, zoom detail, driver memory and video. For SVGs, RVisor keeps the vector paths and redraws the visible area at the current zoom level.
 
 When you zoom in, RVisor immediately displays the available texture. If the texture was downscaled, RVisor rereads the file to load the original detail up to the GPU limit. Fitting the image to the window or navigating away releases the detail texture. Zoom percentages refer to the original dimensions. Decoding may temporarily produce a full raster even for a screen-sized preview. For still images, RVisor releases both copies from RAM after transfer. Animated GIF and WebP files retain extra frames for looping.
 

@@ -32,12 +32,12 @@ fn sample_scene(pos: vec2f) -> vec4f {
 }
 fn blur(pos: vec2f, spread: f32) -> vec3f {
     var sum = vec3f(0.);
-    for (var y = -2; y <= 2; y++) {
-        for (var x = -2; x <= 2; x++) {
-            sum += sample_scene(pos+vec2f(f32(x),f32(y))*spread).rgb;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            sum += sample_scene(pos+vec2f(f32(x),f32(y))*(1.6*spread)).rgb;
         }
     }
-    return sum/25.;
+    return sum/9.;
 }
 @fragment fn fragment(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
     let style = params.style;
@@ -65,8 +65,8 @@ fn blur(pos: vec2f, spread: f32) -> vec3f {
     let spread = mix(0.4,3.,smoothstep(0.,1.,t));
     var c = blur(pos+off,spread);
     if t<1. {
-        c.r=blur(pos+1.055*off,spread).r;
-        c.b=blur(pos+0.945*off,spread).b;
+        c.r=mix(c.r,sample_scene(pos+1.055*off).r,0.25);
+        c.b=mix(c.b,sample_scene(pos+0.945*off).b,0.25);
     }
     let luma = dot(c,vec3f(0.2126,0.7152,0.0722));
     c=mix(mix(vec3f(luma),c,0.86),vec3f(30.,31.,35.)/255.,mix(0.68,0.80,style.w));
