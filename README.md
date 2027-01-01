@@ -1,139 +1,146 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/crkstudio/RVisor-1.0.0/main/marca/visor.svg" width="84" height="84" alt="Logo de RVisor">
+<img src="https://raw.githubusercontent.com/crkstudio/RVisor-1.0.0/main/marca/visor.svg" width="84" height="84" alt="RVisor logo">
 
 # RVisor
 
-**Visor de fotos y videos para Windows x64**
+**English** · [Español](README.es.md)
 
-Abrí una foto, recorré la carpeta con las flechas y reproducí videos en la misma ventana.<br>
-Convertí imágenes sin tocar los originales.
+**Photo and video viewer for Windows x64**
 
-**[Descargar instalador](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.14.1/Visor-1.14.1-x64.exe)** · **[Descargar ZIP portátil](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.14.1/Visor-1.14.1-portatil-x64.zip)**
+Open a photo, browse the folder with the arrow keys, and play videos in the same window.<br>
+Convert images while keeping the originals intact.
 
-[Versión 1.14.1](https://github.com/crkstudio/RVisor-1.0.0/releases/tag/v1.14.1) · [Última versión](https://github.com/crkstudio/RVisor-1.0.0/releases/latest) · [Sumas SHA-256](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.14.1/SHA256-1.14.1.txt) · [GPL-3.0-or-later](LICENSE)
+**[Download installer](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.14.1/Visor-1.14.1-x64.exe)** · **[Download portable ZIP](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.14.1/Visor-1.14.1-portatil-x64.zip)**
+
+[Version 1.14.1](https://github.com/crkstudio/RVisor-1.0.0/releases/tag/v1.14.1) · [Latest release](https://github.com/crkstudio/RVisor-1.0.0/releases/latest) · [SHA-256 checksums](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.14.1/SHA256-1.14.1.txt) · [GPL-3.0-or-later](LICENSE)
 
 </div>
 
-![RVisor con el tema Liquid Glass y los controles de zoom sobre un paisaje de montaña](https://raw.githubusercontent.com/crkstudio/RVisor-1.0.0/main/docs/capturas/visor.webp)
+![RVisor showing a mountain landscape with Liquid Glass zoom controls](https://raw.githubusercontent.com/crkstudio/RVisor-1.0.0/main/docs/capturas/visor.webp)
 
-## Primeros pasos
+## Getting started
 
-- **Fotos** · Arrastrá un archivo a la ventana o usá **Ctrl + O**. Ampliá con la rueda y pulsá **I** para consultar los datos de la imagen.
-- **Video** · Pausá con **Espacio**, avanzá cinco segundos con **Ctrl + →** y guardá un fotograma con **S**.
-- **Conversión** · Con **Ctrl + E** podés guardar una copia en PNG, JPG, WebP, BMP o TIFF al 100 %, 50 % o 25 % del tamaño original.
+- **Photos** · Drop a file into the window or press **Ctrl + O**. Zoom with the mouse wheel and press **I** to see image details.
+- **Video** · Pause with **Space**, skip forward five seconds with **Ctrl + →** and save a frame with **S**.
+- **Conversion** · Press **Ctrl + E** to save a PNG, JPG, WebP, BMP, or TIFF copy at 100%, 50%, or 25% of the original size.
 
-| Inicio y archivos recientes | Conversión de imágenes |
+| Home and recent files | Image conversion |
 |:---:|:---:|
-| [![Inicio de RVisor con accesos para abrir, descargar y convertir](https://raw.githubusercontent.com/crkstudio/RVisor-1.0.0/main/docs/capturas/inicio.webp)](https://raw.githubusercontent.com/crkstudio/RVisor-1.0.0/main/docs/capturas/inicio.webp) | [![Selector de formato y tamaño para guardar una copia](https://raw.githubusercontent.com/crkstudio/RVisor-1.0.0/main/docs/capturas/convertir.webp)](https://raw.githubusercontent.com/crkstudio/RVisor-1.0.0/main/docs/capturas/convertir.webp) |
+| [![RVisor home screen with shortcuts to open, download, and convert files](https://raw.githubusercontent.com/crkstudio/RVisor-1.0.0/main/docs/capturas/inicio.webp)](https://raw.githubusercontent.com/crkstudio/RVisor-1.0.0/main/docs/capturas/inicio.webp) | [![Format and size options for saving a copy](https://raw.githubusercontent.com/crkstudio/RVisor-1.0.0/main/docs/capturas/convertir.webp)](https://raw.githubusercontent.com/crkstudio/RVisor-1.0.0/main/docs/capturas/convertir.webp) |
 
-[Instalación](#instalación-y-uso) · [Formatos](#formatos) · [Atajos](#controles) · [Compilación](#compilar-desde-el-código-fuente) · [Informar un problema](https://github.com/crkstudio/RVisor-1.0.0/issues/new)
+[Installation](#installation-and-usage) · [Formats](#supported-formats) · [Shortcuts](#controls) · [Build](#building-from-source) · [Report an issue](https://github.com/crkstudio/RVisor-1.0.0/issues/new)
 
-## Instalación y uso
+## Installation and usage
 
-Ejecutá Visor-1.14.1-x64.exe. Se instala para tu usuario en %LOCALAPPDATA%\Programs\VisorRust y crea un acceso en Inicio. Al terminar podés abrir Configuración → Aplicaciones → Aplicaciones predeterminadas y elegir Visor para las extensiones que quieras. El instalador no establece valores UserChoice. Podés desinstalar desde Aplicaciones instaladas.
+Run `Visor-1.14.1-x64.exe` to install RVisor for your account in `%LOCALAPPDATA%\Programs\VisorRust` and add a Start menu shortcut. To associate file types with Visor, open **Settings → Apps → Default apps** in Windows. The installer leaves `UserChoice` values unchanged. You can uninstall Visor from **Installed apps**.
 
-La edición portátil se usa extrayendo todo el ZIP a una carpeta y ejecutando visor.exe. Mantené las tres DLL al lado del ejecutable. Abrí una foto o video con Ctrl+O, arrastralo a la ventana o ejecutá visor.exe "C:\Fotos\vacaciones 1.jpg". Una segunda apertura reutiliza la ventana de la sesión. Ambas ediciones comparten volumen y registro. La desinstalación conserva las preferencias personales.
+For the portable edition, extract the entire ZIP into a folder and run `visor.exe`. Keep all three DLLs next to the executable. Open a photo or video with **Ctrl + O**, drag it into the window, or run `visor.exe "C:\Photos\vacation 1.jpg"`. Opening another file reuses the same window in your session. Both editions share the volume setting and log. Uninstalling preserves your preferences.
 
-Requiere Windows x64 con controlador gráfico compatible con OpenGL de escritorio. Objetivo Windows 10 1809 o posterior y Windows 11. Se probó en Windows 11 Pro 22631, GTX 1650, SSD Kingston SA400S37240G. Los binarios del proyecto no están firmados. Windows podría mostrar un aviso. Compará el SHA-256 con el archivo de sumas adjunto.
+RVisor targets Windows 10 version 1809 or later and Windows 11. It requires 64-bit Windows and a graphics driver that supports desktop OpenGL. Testing used Windows 11 Pro build 22631, a GTX 1650, and a Kingston SA400S37240G SSD. Windows may warn you because the project binaries are unsigned. Compare the download's SHA-256 hash with the checksums provided with the release.
 
-## Formatos
+## Supported formats
 
-JPEG XL, AVIF y RAW se habilitan por defecto. HEIC queda fuera. El panel Datos muestra la información EXIF disponible.
+- **Photos** · JPG, JPEG, PNG, BMP, TIF, TIFF, GIF, and WebP, including animated GIF and WebP. JPEG XL, AVIF, and RAW are enabled by default. RVisor doesn't support HEIC. The file details panel shows available EXIF data.
+- **Video** · MP4, MOV, MKV, AVI, and WebM. Audio plays automatically when the file contains an audio track that libmpv can decode.
 
-El instalador de esta versión ofrece las extensiones .jxl, .avif, .dng, .arw, .nef, .nrw, .cr2, .cr3, .crw, .raf, .rw2, .orf, .pef, .srw, .rwl y .raw además de las anteriores. El soporte RAW depende de las firmas, de la cámara y de rawler. Ver DECODIFICADORES.md para resultados, límites y licencias.
+The installer also offers file associations for .jxl, .avif, .dng, .arw, .nef, .nrw, .cr2, .cr3, .crw, .raf, .rw2, .orf, .pef, .srw, .rwl, and .raw. RAW support depends on the file signature, camera model, and rawler. See the [decoder notes](DECODIFICADORES.md) for test results, limitations, and licenses.
 
-## Controles
+## Controls
 
-| Acción | Teclas o gesto |
+| Action | Shortcut or gesture |
 |---|---|
-| Anterior y siguiente | ← y → en orden natural por nombre |
-| Abrir | Ctrl+O o soltar un archivo |
-| Pausa y reproducción | Espacio |
-| Retroceder o adelantar 5 s | Ctrl+← y Ctrl+→ |
-| Volumen, silencio | ↑, ↓ y M |
-| Zoom y desplazamiento | Rueda sobre el contenido y arrastre |
-| Ajustar, tamaño real | 0 y 1 |
-| Girar la vista sin modificar el archivo | R |
-| Pantalla completa | F o doble clic |
-| Mostrar u ocultar el HUD | H |
-| Datos del archivo | I |
-| Acercar | Z |
-| Capturar un fotograma | S |
-| Repetir video | L |
-| Mover a la papelera | Supr |
-| Salir de pantalla completa, volver al inicio o cerrar | Esc |
+| Previous or next file in natural filename order | ← or → |
+| Open a file | Ctrl + O or drag and drop |
+| Pause or resume | Space |
+| Skip back or forward 5 seconds | Ctrl + ← or Ctrl + → |
+| Raise volume, lower volume, or mute | ↑, ↓, or M |
+| Zoom or pan | Scroll over the image or drag it |
+| Fit to window or view at actual size | 0 or 1 |
+| Rotate the view without changing the file | R |
+| Toggle full screen | F or double-click |
+| Show or hide the HUD | H |
+| Show file details | I |
+| Zoom in | Z |
+| Capture a video frame | S |
+| Loop video | L |
+| Move to the Recycle Bin | Delete |
+| Exit full screen, return home, or close the viewer | Esc |
 
-Fotos JPG, JPEG, PNG, BMP, TIF, TIFF, GIF y WebP. Admite GIF y WebP animados. Video MP4, MOV, MKV, AVI y WebM con sonido automático según las pistas y los códecs de libmpv. Los controles desaparecen tras dos segundos de inactividad. El navegador de carpeta usa StrCmpLogicalW por nombre y no replica agrupaciones o filtros de Explorer.
+Controls disappear after two seconds of inactivity. RVisor sorts filenames with `StrCmpLogicalW` independently of File Explorer's grouping and filters.
 
-El visor no edita los medios. Los parámetros de mpv desactivan configuraciones externas, scripts de usuario, ytdl, referencias externas y carga automática de subtítulos y audios externos. Se aceptan rutas locales y UNC. No hay telemetría. La búsqueda opcional de actualizaciones y las descargas manuales requieren Internet. El acceso a una carpeta de red requiere conectividad con el servidor. No se auditó el tráfico de bibliotecas de terceros.
+Viewing a file leaves it unchanged. RVisor disables external mpv settings, user scripts, ytdl, external references, and automatic loading of external subtitles and audio. It accepts local and UNC paths. RVisor collects no telemetry. Optional update checks and manual downloads require internet access. Network folders require a connection to the server. Third-party library traffic hasn't been audited.
 
-## Configuración y conversión
+## Settings and conversion
 
-Abrí Configuración con Ctrl+, o con el botón de ajustes en la barra superior. En **General y HUD** elegí el tema, el tiempo de ocultación y la confirmación antes de mover archivos a la papelera. En **Imagen y color** podés ajustar el zoom, las flechas, la resolución y el acento. Pulsá **Guardar cambios** para aplicar las preferencias.
+Press **Ctrl + ,** or click the settings button in the top bar. Under **General y HUD**, choose a theme, adjust the controls' hide delay, and choose whether to confirm moves to the Recycle Bin. Under **Imagen y color**, adjust zoom, navigation arrows, resolution, and accent color. Click **Guardar cambios** to save.
 
-El inicio muestra archivos recientes y el menú RVisor permite volver a abrirlos. El historial guarda hasta seis rutas con datos y miniaturas en %LOCALAPPDATA%\VisorRust\recent.json. Las rutas marcadas con la estrella se guardan en favoritos.json en la misma carpeta.
+The home screen lists recent files. You can also reopen them from the RVisor menu. RVisor stores up to six paths with file details and thumbnails in `%LOCALAPPDATA%\VisorRust\recent.json`. It saves starred paths in `favoritos.json` in the same folder.
 
-Ctrl + K o Ctrl + E abre Convertir. Usá la foto abierta o elegí otra. Elegí PNG, JPG, WebP sin pérdida, BMP o TIFF y un tamaño de 100 %, 50 % o 25 %. JPG admite tres calidades y compone la transparencia sobre blanco. Guardar copia requiere un nombre libre. La conversión usa el archivo con orientación EXIF aplicada, independientemente de la rotación de vista o del zoom. Exporta a 8 bits por canal sin metadatos ni perfiles de color y no admite animaciones. Las imágenes grandes requieren RAM temporal adicional. El conversor nunca reemplaza el original.
+Press **Ctrl + K** or **Ctrl + E** to open the converter. Use the current photo or choose another one. Select PNG, JPG, lossless WebP, BMP, or TIFF and choose 100%, 50%, or 25% of the original size. JPG offers three quality levels and places transparent areas over white. Choose an unused filename when saving a copy. The converter never overwrites the original.
 
-## Liquid Glass en Windows
+Conversion applies the file's EXIF orientation and ignores rotation and zoom in the viewer. Output uses 8 bits per channel and omits metadata and color profiles. The converter doesn't support animation. Large images temporarily require extra RAM.
 
-Elegí **Configuración → Imagen y color → Estilo → Glass** y guardá los cambios. RVisor adapta el [shader HyperGlass de RustyFiles](https://github.com/gelenmedya/rustyfiles/blob/9f06a995022e3d4cdfbd04bc2d66f9fe2e4b2403/crates/rf-glass/src/glass.hlsl) a GLSL 3.30. La ventana usa el fondo acrílico de Windows. Los menús y las tarjetas son sólidos. El HUD sólo refracta las zonas donde hay una imagen o un video. El shader calcula la refracción del borde, dispersión, desenfoque y reflejos. Se usan superficies opacas si el sistema desactiva la transparencia o la GPU no admite el efecto. Véase [licencia MIT](licencias/RustyFiles.txt).
+## Liquid Glass on Windows
 
-Abrir al iniciar Windows es opcional y comienza desactivado. El interruptor registra la ruta del ejecutable para tu usuario. Si usás el ZIP portátil, desactivalo antes de mover o borrar la carpeta. En Windows, el botón de configuración abre Aplicaciones predeterminadas. Instalá Visor para que aparezca registrado y confirmá las extensiones en Configuración.
+Select **Configuración → Imagen y color → Estilo → Glass** and save your changes. RVisor adapts the [RustyFiles HyperGlass shader](https://github.com/gelenmedya/rustyfiles/blob/9f06a995022e3d4cdfbd04bc2d66f9fe2e4b2403/crates/rf-glass/src/glass.hlsl) to GLSL 3.30. The window uses a Windows acrylic backdrop. Menus and cards stay solid. The HUD refracts only the parts of the window displaying an image or video. The shader calculates edge refraction, dispersion, blur, and reflections. RVisor uses opaque surfaces when Windows disables transparency or the GPU doesn't support the effect. See the [MIT license](licencias/RustyFiles.txt).
 
-## Accesos del inicio
+Launching at Windows startup is optional and off by default. Enabling it registers the executable path for your account. If you use the portable edition, turn it off before moving or deleting the folder. The Windows settings button opens **Default apps**. Install Visor to register it there, then choose your file associations.
 
-Con **Convertir archivo** abrís el conversor de Ajustes (Ctrl + E). Con **Descargar archivo** pegá el enlace HTTPS de una publicación pública de TikTok, X/Twitter o Instagram. Elegí Descargar MP4 y una carpeta. Podés abrir el video guardado desde el panel. El descargador nativo de Rust consulta la página o los datos públicos de la publicación y guarda el primer MP4 directo disponible (hasta 2 GiB). Usa una sesión temporal sin acceder a las cuentas del navegador. No interpreta JavaScript, listas HLS ni flujos separados de audio y video. Si el sitio exige iniciar sesión, presenta un desafío o no publica un enlace directo, la descarga puede fallar. El archivo temporal se valida antes de guardar y no se reemplazan archivos existentes. La disponibilidad depende del sitio y puede haber restricciones de acceso. Descargá solo material autorizado.
+## Home screen shortcuts
 
-Si X no responde o sus videos no se pueden descargar, Visor consulta automáticamente api.fxtwitter.com con el ID público de la publicación, sin los parámetros del enlace. El MP4 se obtiene de la red de X. Si se agotan las alternativas, el botón permite reintentar sin mostrar mensajes de error. TikTok e Instagram se consultan directamente.
+**Convertir archivo** opens the converter in Settings (**Ctrl + E**). To download a video, select **Descargar archivo**, paste the HTTPS link to a public TikTok, X/Twitter, or Instagram post, select **Descargar MP4**, and choose a folder. You can open the saved video from the panel.
 
-Los tres enlaces de formatos adicionales abren los servicios externos en el navegador. Visor no les envía el enlace pegado.
+The native Rust downloader reads the post's public page or data and saves the first direct MP4 it finds, up to 2 GiB. It uses a temporary session without accessing your browser accounts. It can't run JavaScript, process HLS playlists, or combine separate audio and video streams. Downloads may fail if the site requires a login, presents a challenge, or provides no direct link. RVisor validates the temporary file before saving and never overwrites existing files. Availability and access restrictions vary by site. Only download content you have permission to save.
 
-## Actualizaciones desde GitHub
+If X doesn't respond or the video download fails, RVisor automatically queries `api.fxtwitter.com` with the public post ID, omitting the link's query parameters. The MP4 comes from X's network. If all alternatives fail, the button lets you retry without displaying an error message. RVisor contacts TikTok and Instagram directly.
 
-Al iniciar y cada cuatro horas, RVisor consulta la última versión estable en GitHub Releases. Si hay una nueva versión, descarga el paquete y valida su tamaño, versión y firma. Espera a que terminen las descargas y conversiones activas, se cierra, instala la actualización y vuelve a abrirse. La edición portátil oficial se actualiza en su propia carpeta y necesita permisos de escritura.
+The three links for additional formats open external services in your browser. RVisor doesn't send them the link you pasted.
 
-En **Configuración → Actualizaciones** podés desactivar **Actualizar y reiniciar automáticamente**, buscar manualmente o elegir un archivo firmado .visor. Si ya habías desactivado las búsquedas automáticas, se conserva tu preferencia.
+## Updates from GitHub
 
-Para publicar una nueva versión estable, actualizá Cargo.toml y Cargo.lock, generá el paquete con `cargo xtask empaquetar --firmar` y comprobá la firma con `cargo test --release --bin visor paquete_firmado -- --ignored`. Creá un borrador de GitHub Releases con la etiqueta `vX.Y.Z`, adjuntá `Visor-X.Y.Z-x64.visor`, el instalador, el ZIP portátil, las fuentes y las sumas. Publicá como última versión una vez completadas las cargas. Los forks deben cambiar el repositorio en src/update/github.rs y usar su propia clave de firma.
+At startup and every four hours, RVisor checks GitHub Releases for the latest stable version. If an update is available, RVisor downloads the package and verifies its size, version, and signature. It waits for active downloads and conversions to finish, closes, installs the update, and reopens. The official portable edition updates in place and needs write access to its folder.
 
-## Actualizaciones locales
+Under **Configuración → Actualizaciones**, you can turn off **Actualizar y reiniciar automáticamente**, check manually, or select a signed `.visor` file. If you previously disabled automatic checks, RVisor keeps that preference.
 
-Para pasar de 1.6.0 o anterior a esta versión, cerrá Visor y ejecutá el instalador .exe. El asistente permite crear un acceso directo y conserva las preferencias. En versiones posteriores, desde Configuración → Actualizaciones elegí un archivo .visor de una versión superior. Visor comprueba la firma y la versión antes de habilitar Cerrar Visor e instalar. El asistente instala para tu usuario. En la edición portátil, reemplazá la distribución con el nuevo ZIP si querés mantenerla portátil.
+To publish a stable release, update `Cargo.toml` and `Cargo.lock`, build the package with `cargo xtask empaquetar --firmar`, and verify the signature with `cargo test --release --bin visor paquete_firmado -- --ignored`. Draft a GitHub release tagged `vX.Y.Z`. Attach `Visor-X.Y.Z-x64.visor`, the installer, portable ZIP, source code, and checksums. Once all uploads finish, publish it as the latest release. Forks must change the repository in `src/update/github.rs` and use their own signing key.
 
-El paquete .visor lleva una firma ECDSA P-256 sobre SHA-256 de la cabecera de producto y versión y del instalador. La firma del paquete es independiente de Authenticode. El instalador .exe no lleva certificado de editor de Windows.
+## Local updates
 
-Para mantenimiento, el código de examples/publicar.rs usa la clave de usuario VisorRust.Distribucion.1 del proveedor de software CNG de Windows. Solo la clave pública marca/visor.pub se distribuye. El empaquetado normal no necesita la clave privada. Para publicar paquetes compatibles, usá el mismo perfil y equipo de publicación y agregá --firmar al comando de empaquetado. Sin la clave privada no se pueden emitir actualizaciones para esa instalación. Una distribución independiente necesita iniciar su propia cadena de confianza en un árbol separado sin visor.pub con cargo run --example publicar -- --init. Para regenerar el arte del asistente ejecutá cargo xtask logo.
+To upgrade from version 1.6.0 or earlier, close Visor and run the `.exe` installer. The wizard offers to create a shortcut and preserves your preferences. For later versions, open **Configuración → Actualizaciones** and select a `.visor` file for a newer version. Visor checks the signature and version before enabling **Cerrar Visor e instalar**. The wizard installs the app for your account. To keep using the portable edition, replace it with the contents of the new ZIP.
 
-## Rendimiento y límites
+The `.visor` package carries an ECDSA P-256 signature over the SHA-256 hash of the product and version header and the installer. Package signing is independent of Authenticode. The `.exe` installer has no Windows publisher certificate.
 
-Pasá --benchmark al primer proceso para registrar las aperturas en %LOCALAPPDATA%\VisorRust\visor.log y en la salida redirigida. El registro rota al superar 1 MiB y conserva una copia. El volumen se guarda en volumen.txt. El tiempo interno de fotos llega hasta la solicitud de textura. El de videos llega hasta la recepción de PlaybackRestart. Para medir la presentación visible usamos además un proceso externo que comprueba píxeles del escritorio.
+For release maintenance, `examples/publicar.rs` uses the `VisorRust.Distribucion.1` user key from the Windows CNG software provider. Only the public key, `marca/visor.pub`, ships with the project. Regular packaging doesn't require the private key. To publish compatible updates, use the original release machine and user profile and add `--firmar` to the packaging command. Publishing updates for that installation requires the private key. For an independent distribution, start a separate chain of trust by running `cargo run --example publicar -- --init` in a separate source tree without `visor.pub`. Run `cargo xtask logo` to regenerate the wizard artwork.
 
-La ventana de cinco fotos incluye la actual y dos por lado. Al llegar a los extremos se completa con fotos del otro lado. Se omiten los videos en la precarga. Cada foto se ajusta a los píxeles físicos del monitor con su orientación, sin ampliar las pequeñas. La caché LRU tiene un límite adicional de 512 MiB para texturas de las vistas y cuadros de animación. El límite excluye buffers temporales del decodificador, el detalle de zoom, el controlador gráfico y el video.
+## Performance and limits
 
-Al ampliar, se ve enseguida la textura disponible. Solo si está reducida, Visor vuelve a leer el archivo para cargar el detalle original hasta el límite de la GPU. Al ajustar o navegar, libera la textura de detalle. El porcentaje usa las dimensiones originales. La decodificación puede generar temporalmente el raster completo incluso al crear la vista de pantalla. Las fotos estáticas no conservan esa copia ni la vista en RAM tras la transferencia. En GIF y WebP animados se conservan los cuadros adicionales para repetir la animación.
+Pass `--benchmark` to the first process to log file opening times to `%LOCALAPPDATA%\VisorRust\visor.log` and redirected output. The log rotates above 1 MiB and retains one backup. RVisor saves the volume setting in `volumen.txt`. Internal photo timing ends at the texture request. Video timing ends when RVisor receives `PlaybackRestart`. To measure when content actually appears, we also use an external process that checks desktop pixels.
 
-Desde la versión 1.6.0 la primera foto estática opaca puede aparecer antes de que se inicialice OpenGL. Se dibuja con GDI en la misma ventana y se comparte el búfer con egui para evitar otra decodificación. La espera inicial por la foto está limitada a 85 ms. Si tarda más o requiere transparencia o animación, se usa la presentación habitual. Los controles quedan disponibles cuando termina de iniciar OpenGL. Con --benchmark se registra la presentación GDI por separado del primer cuadro de egui.
+RVisor preloads two photos on either side of the current one. It wraps around at folder boundaries and skips videos. Each photo fits the monitor's physical pixels, accounting for orientation and leaving smaller images at their original size. The LRU cache also caps preview textures and animation frames at 512 MiB. This excludes temporary decoder buffers, zoom detail, graphics driver memory, and video.
 
-El directorio deps/glutin-winit incluye la versión 0.5.0 de glutin-winit bajo licencia MIT, con una modificación local en src/lib.rs que permite dibujar una vez en la ventana antes de inicializar WGL. Cargo utiliza esa copia mediante [patch.crates-io]. Conservá el directorio al compilar.
+When you zoom in, RVisor immediately displays the available texture. If the texture was downscaled, RVisor rereads the file to load the original detail up to the GPU limit. Fitting the image to the window or navigating away releases the detail texture. Zoom percentages refer to the original dimensions. Decoding may temporarily produce a full raster even for a screen-sized preview. For still images, RVisor releases both copies from RAM after transfer. Animated GIF and WebP files retain extra frames for looping.
 
-Se descartan pedidos obsoletos. Un archivo de imagen puede ocupar hasta 256 MiB, con 64 millones de píxeles y hasta 65536 por eje. Las animaciones se decodifican en memoria, con hasta 4096 cuadros y 256 MiB acumulados. Las imágenes que exceden la textura disponible se reducen. Los archivos dañados pueden mostrar un error y permiten avanzar. Las carpetas se enumeran después de la carga. La sesión se coordina por mutex y named pipe local.
+Since version 1.6.0, the first opaque still image can appear before OpenGL initializes. GDI draws it in the same window and shares the buffer with egui to avoid decoding twice. RVisor waits up to 85 ms for the image. If it takes longer or requires transparency or animation, RVisor uses the regular rendering path. Controls become available once OpenGL finishes initializing. With `--benchmark`, RVisor logs the GDI display time separately from the first egui frame.
 
-## Compilar desde el código fuente
+The `deps/glutin-winit` directory contains MIT-licensed glutin-winit 0.5.0. A local change in `src/lib.rs` allows one draw to the window before WGL initializes. Cargo uses this copy through `[patch.crates-io]`. Keep the directory when building.
 
-Usá Rust estable MSVC x64, Visual Studio Build Tools con desarrollo de escritorio C++, Windows SDK, curl.exe y tar.exe con soporte 7z. La preparación obtiene mpv y Vulkan, verifica las sumas y localiza las herramientas de MSVC.
+RVisor discards stale requests. Image files can be up to 256 MiB, with up to 64 million pixels and 65,536 pixels per axis. RVisor decodes animations in memory, with limits of 4,096 frames and 256 MiB combined. It downscales images that exceed the available texture size. A corrupt file may display an error, but you can still move on. RVisor lists folder contents after loading the file and coordinates the session through a mutex and a local named pipe.
+
+## Building from source
+
+Use stable Rust for x64 MSVC, Visual Studio Build Tools with the Desktop development with C++ workload, the Windows SDK, `curl.exe`, and `tar.exe` with 7z support. The preparation step downloads mpv and Vulkan, verifies checksums, and locates the MSVC tools.
 
     cargo xtask preparar
     cargo xtask logo
     cargo build --release --locked
     cargo xtask empaquetar
 
-La salida está en dist. El instalador y el desinstalador son programas Rust para Windows por usuario. El paquete incluye la edición portátil, las fuentes y las licencias. El instalador registra los formatos disponibles sin forzar la aplicación predeterminada. Cerrá el visor antes de actualizar. La firma del paquete .visor requiere la clave de distribución original.
+Build output goes to `dist`. The installer and uninstaller are per-user Windows programs written in Rust. The package includes the portable edition, source code, and licenses. The installer registers supported formats and leaves your default app choices intact. Close the viewer before updating. Signing the `.visor` package requires the original distribution key.
 
-Para compilar el visor sin los decodificadores opcionales usá cargo build --release --no-default-features. La distribución estándar activa raw, avif y jxl.
+To build without optional decoders, run `cargo build --release --no-default-features`. The standard distribution enables `raw`, `avif`, and `jxl`.
 
-## Pruebas
+## Tests
 
     cargo test --release --locked
     cargo test --manifest-path tools/Cargo.toml --release --locked
@@ -149,16 +156,15 @@ Para compilar el visor sin los decodificadores opcionales usá cargo build --rel
     cargo xtask prueba video
     cargo xtask prueba alternar
 
-Las pruebas de ventana usan un perfil temporal y necesitan un escritorio visible. Las capturas se escriben en target. Para generar clips de prueba se requiere FFmpeg en PATH. Los DNG sintéticos se regeneran con cargo xtask dng. Para comparar ejecutables usá cargo xtask prueba apertura, memoria o frio seguido de las rutas.
+Window tests use a temporary profile and require a visible desktop. Screenshots go to `target`. Generating test clips requires FFmpeg on your `PATH`. Run `cargo xtask dng` to regenerate synthetic DNG files. To compare executables, run `cargo xtask prueba` followed by `apertura`, `memoria`, or `frio` and the executable paths.
 
-## Licencia
+## License
 
-Copyright © 2026 crkstudio. El código original de Visor se distribuye bajo la [Licencia Pública General de GNU](LICENSE), versión 3 o cualquier versión posterior, sin garantía. Los componentes de terceros mantienen sus propias licencias. Consultá la carpeta [licencias](licencias) y los avisos de cada componente.
+Copyright © 2026 crkstudio. The original Visor code is available under the [GNU General Public License](LICENSE), version 3 or later, without warranty. Third-party components retain their own licenses. See the [licenses directory](licencias) and each component's notices.
 
-## Componentes y licencias
+## Components and licenses
 
-
-- libmpv-2.dll proviene de https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261210, paquete mpv-dev-x86_64-20261210-git-afd386480c.7z. SHA-256 publicado y verificado del paquete 9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5. SHA-256 de la DLL 0cdea144d82472c0fa7b74e6184d30cbea123d2bcad9f4f8dec9bded4fccb62a.
-- mpv v0.42.0-269-gafd386480, https://github.com/mpv-player/mpv/tree/afd386480c. FFmpeg N-129782-ga08586ab6, https://github.com/FFmpeg/FFmpeg/tree/a08586ab6. La configuración no declara -Dgpl=false. Se trata este binario como GPLv2+. Consultá licencias/mpv-Copyright.txt y los textos GPL y LGPL adjuntos. Las fuentes de terceros se obtienen por separado. [Fuentes de mpv](https://github.com/mpv-player/mpv/archive/afd386480c.tar.gz), [fuentes de FFmpeg](https://github.com/FFmpeg/FFmpeg/archive/a08586ab6.tar.gz), [recetas de compilación y dependencias](https://github.com/shinchiro/mpv-winbuild-cmake/tree/20261210) y [registro de compilación](https://github.com/shinchiro/mpv-winbuild-cmake/actions/runs/48435676886). Cargo.lock fija las demás dependencias de Rust. Se pueden descargar con `cargo vendor --locked`.
-- Los bindings libmpv2 y libmpv2-sys declaran LGPL-2.1. El archivo licencias/Rust.txt reúne versiones, enlaces, licencias y avisos de crates del proyecto.
-- La DLL de mpv requiere el cargador vulkan-1.dll incluso al dibujar con OpenGL. Se incluye el cargador de LunarG VulkanRT x64 1.4.370.0 con su licencia. Se incluye vcruntime140.dll del redistribuible oficial de MSVC bajo los términos de Microsoft Visual Studio.
+- `libmpv-2.dll` comes from the [20261210 mpv build](https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261210), package `mpv-dev-x86_64-20261210-git-afd386480c.7z`. The verified package SHA-256 matches the published value of `9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5`. The DLL SHA-256 is `0cdea144d82472c0fa7b74e6184d30cbea123d2bcad9f4f8dec9bded4fccb62a`.
+- The build uses [mpv v0.42.0-269-gafd386480](https://github.com/mpv-player/mpv/tree/afd386480c) and [FFmpeg N-129782-ga08586ab6](https://github.com/FFmpeg/FFmpeg/tree/a08586ab6). The configuration omits `-Dgpl=false`, so we treat this binary as GPLv2+. See `licencias/mpv-Copyright.txt` and the included GPL and LGPL texts. Third-party sources are available separately. See the [mpv source](https://github.com/mpv-player/mpv/archive/afd386480c.tar.gz), [FFmpeg source](https://github.com/FFmpeg/FFmpeg/archive/a08586ab6.tar.gz), [build recipes and dependencies](https://github.com/shinchiro/mpv-winbuild-cmake/tree/20261210), and [build log](https://github.com/shinchiro/mpv-winbuild-cmake/actions/runs/48435676886). `Cargo.lock` pins the remaining Rust dependencies. Download them with `cargo vendor --locked`.
+- The libmpv2 and libmpv2-sys bindings declare LGPL-2.1. The file `licencias/Rust.txt` lists crate versions, links, licenses, and notices.
+- The mpv DLL requires the `vulkan-1.dll` loader even when rendering with OpenGL. The distribution includes the LunarG VulkanRT x64 1.4.370.0 loader and its license, along with `vcruntime140.dll` from the official MSVC redistributable under the Microsoft Visual Studio terms.
