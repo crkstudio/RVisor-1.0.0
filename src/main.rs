@@ -11,6 +11,7 @@ mod log;
 mod photo;
 mod render;
 mod settings;
+mod svg;
 mod update;
 mod video;
 use anyhow::{Context, Result};
@@ -48,10 +49,9 @@ enum Event {
     Video(u64, Result<String, String>),
     State(u64, video::State),
     Open(PathBuf),
-    Photo(u64, Result<cache::Ready>),
+    Photo(u64, Result<cache::Ready>, Option<Box<svg::Svg>>),
     Detail(u64, Result<photo::Decoded>),
-    Vector(u64, photo::SvgView, Result<egui::ColorImage>),
-    Folder(PathBuf, Vec<PathBuf>),
+    Folder(PathBuf, Vec<PathBuf>, Option<usize>),
 }
 #[derive(Clone)]
 struct Bus(Sender<Event>, egui::Context);
@@ -80,10 +80,11 @@ struct App {
     rx: Receiver<Event>,
     path: Option<PathBuf>,
     folder: Vec<PathBuf>,
+    index: Option<usize>,
     request: u64,
     base: Option<cache::Ready>,
     detail: Option<cache::Ready>,
-    vector: Option<(photo::SvgView, egui::TextureHandle)>,
+    svg: Option<Box<svg::Svg>>,
     requested: bool,
     detail_failed: bool,
     meta: photo::Meta,
@@ -91,7 +92,7 @@ struct App {
     next: Instant,
     downloads: download::Downloads,
 
-    tex: Option<egui::TextureHandle>,
+    animation: Option<egui::TextureHandle>,
     rotation: u32,
     zoom: Option<f32>,
     offset: Vec2,
@@ -115,6 +116,10 @@ struct App {
 }
 impl App {
     fn open(&mut self, p: PathBuf) {
+        let index = self.folder.iter().position(|file| file == &p);
+        self.open_at(p, index);
+    }
+    fn open_at(&mut self, p: PathBuf, index: Option<usize>) {
         if let Err(e) = args::validate(&p) {
             self.error = e.to_string();
             return;
@@ -131,18 +136,18 @@ impl App {
         self.measured = false;
         self.scan_pending = false;
         let id = self.request;
-        if self.path.as_ref().and_then(|x| x.parent()) != p.parent() || !self.folder.contains(&p) {
-            self.folder.clear();
+        self.index = index;
+        if index.is_none() {
+            self.folder = Vec::new();
         }
         self.path = Some(p.clone());
         self.base = None;
-        self.vector = None;
         self.detail = None;
         self.requested = false;
         self.detail_failed = false;
         self.meta = Default::default();
         self.frame = 0;
-        self.tex = None;
+        self.animation = None;
         self.paused = false;
         self.rotation = 0;
         self.zoom = None;
@@ -157,14 +162,10 @@ impl App {
             self.video.open(None, id);
         }
         self.is_video = false;
-        self.loader.show(id, p);
+        self.loader.show(id, p, self.svg.take());
     }
     fn preload(&self) {
-        if let Some(i) = self
-            .folder
-            .iter()
-            .position(|p| Some(p) == self.path.as_ref())
-        {
+        if let Some(i) = self.index {
             self.loader.preload(
                 self.request,
                 self.folder[i].clone(),
@@ -187,21 +188,18 @@ impl App {
         if let Some(p) = self.path.clone() {
             let bus = self.bus.clone();
             thread::spawn(move || {
-                if let Ok(files) = args::scan(&p) {
-                    bus.send(Event::Folder(p, files))
+                if let Ok((files, index)) = args::scan(&p) {
+                    bus.send(Event::Folder(p, files, index))
                 }
             });
         }
     }
     fn navigate(&mut self, delta: isize) {
-        if let Some(i) = self
-            .folder
-            .iter()
-            .position(|f| Some(f) == self.path.as_ref())
-            && let Some(p) = self.folder.get(i.wrapping_add_signed(delta)).cloned()
+        if let Some(i) = self.index.and_then(|i| i.checked_add_signed(delta))
+            && let Some(p) = self.folder.get(i).cloned()
         {
             self.start = Instant::now();
-            self.open(p);
+            self.open_at(p, Some(i));
         }
     }
     fn focus(&self) {
@@ -254,17 +252,21 @@ impl App {
                     self.start = Instant::now();
                     self.open(p);
                 }
-                Event::Photo(id, r) if id == self.request => {
+                Event::Photo(id, r, svg) if id == self.request => {
+                    let replacing_preview = self.meta.preview;
                     match r {
-                        Ok(f) => {
-                            self.vector = None;
+                        Ok(mut f) => {
+                            if svg.as_ref().is_some_and(|s| s.incomplete) {
+                                self.hud.notice("Algunos efectos SVG no son compatibles con Vello".into());
+                            }
+                            self.svg = svg;
                             self.detail = None;
                             self.meta = f.meta.clone();
                             self.next = Instant::now() + f.delay;
                             self.glass.bright = f.bright;
-                            self.remember(f.thumb.clone());
+                            self.remember(std::mem::take(&mut f.thumb));
                             self.base = Some(f);
-                            self.tex = None;
+                            self.animation = None;
                             self.frame = 0;
                         }
                         Err(e) => {
@@ -273,41 +275,22 @@ impl App {
                         }
                     }
                     self.hud.show();
-                    self.scan_pending = true;
+                    self.scan_pending |= !replacing_preview;
                     self.bus.1.request_repaint();
                     if self.meta.preview {
                         break;
                     }
                 }
-                Event::Vector(id, view, result) if id == self.request => {
-                    self.requested = false;
-                    match result {
-                        Ok(image) => {
-                            let opts = egui::TextureOptions::LINEAR;
-                            if let Some((old, tex)) = &mut self.vector
-                                && old.size == view.size
-                            {
-                                tex.set_partial([0, 0], image, opts);
-                                *old = view;
-                            } else {
-                                self.vector =
-                                    Some((view, self.bus.1.load_texture("SVG", image, opts)));
-                            }
-                        }
-                        Err(e) => {
-                            let _ = self.log.send(format!("SVG: {e}"));
-                            self.detail_failed = true;
-                        }
-                    }
-                }
                 Event::Detail(id, r) if id == self.request => {
                     self.requested = false;
-                    if self.zoom.is_some() {
+                    if let (Some(z), Some(base)) = (self.zoom, &self.base)
+                        && base.needs_detail(z)
+                    {
                         match r.and_then(|d| cache::Ready::upload(&self.bus.1, d)) {
                             Ok(photo) => {
                                 self.next = Instant::now() + photo.delay;
                                 self.frame = 0;
-                                self.tex = None;
+                                self.animation = None;
                                 self.detail = Some(photo);
                             }
                             Err(e) => {
@@ -317,8 +300,9 @@ impl App {
                         }
                     }
                 }
-                Event::Folder(path, f) if self.path.as_ref() == Some(&path) => {
+                Event::Folder(path, f, index) if self.path.as_ref() == Some(&path) => {
                     self.folder = f;
+                    self.index = index;
                     self.preload();
                 }
                 Event::Video(id, r) if self.request == id => {
@@ -439,34 +423,25 @@ impl App {
         {
             self.offset += ui.input(|i| i.pointer.delta());
         }
-        let mut frame = egui::Rect::from_center_size(rect.center() + self.offset, size * factor);
-        if let Some(tree) = &self.meta.vector {
-            let dpi = ui.ctx().pixels_per_point();
-            let extent = frame.size() * dpi;
-            let [w, h] = base.first.resolution();
-            let mut texture = &base.first;
-            if extent.x > w as f32 + 0.01 || extent.y > h as f32 + 0.01 {
-                let (crop, view) =
-                    svg_crop(frame, ui.max_rect(), self.rotation, self.hud.flip, dpi)?;
-                if let Some((_, tex)) = self.vector.as_ref().filter(|(old, _)| *old == view) {
-                    texture = tex;
-                    frame = crop;
-                } else if !self.requested && !self.detail_failed {
-                    self.requested = true;
-                    self.loader.vector(self.request, tree.clone(), view);
+        let frame = egui::Rect::from_center_size(rect.center() + self.offset, size * factor);
+        if let Some(svg) = &mut self.svg {
+            match svg.draw(ui, frame, self.rotation, self.hud.flip) {
+                Ok(window) => return Some(window),
+                Err(e) => {
+                    let _ = self.log.send(format!("Vello: {e}"));
+                    self.error = format!("No se pudo dibujar el SVG: {e}");
+                    self.svg = None;
+                    self.base = None;
+                    ui.ctx().request_repaint();
+                    return None;
                 }
-            } else {
-                self.vector = None;
-                self.detail_failed = false;
             }
-            self.tex = Some(texture.clone());
         }
         let fit = (rect.size() / rotated).min_elem().min(1.);
-        let needs_detail = self.meta.vector.is_none()
-            && self.zoom.is_some()
+        let needs_detail = self.zoom.is_some()
             && factor > fit
             && !self.meta.preview
-            && base.first.resolution() != self.meta.size.map(|d| d as usize);
+            && base.needs_detail(factor);
         if needs_detail
             && self.detail.is_none()
             && !self.requested
@@ -476,12 +451,12 @@ impl App {
             self.requested = true;
             self.loader.detail(self.request, path);
         }
-        if !needs_detail && self.meta.vector.is_none() {
+        if !needs_detail {
             self.detail_failed = false;
         }
         if !needs_detail && self.detail.take().is_some() {
             self.frame = 0;
-            self.tex = None;
+            self.animation = None;
             self.next = Instant::now() + base.delay;
         }
         let active = self.detail.as_ref().unwrap_or(base);
@@ -489,29 +464,36 @@ impl App {
         if !active.rest.is_empty() && !self.paused {
             if now >= self.next {
                 self.frame = (self.frame + 1) % (active.rest.len() + 1);
-                self.next = now
-                    + if self.frame == 0 {
-                        active.delay
+                if self.frame == 0 {
+                    self.next = now + active.delay;
+                } else {
+                    let (image, delay) = &active.rest[self.frame - 1];
+                    self.next = now + *delay;
+                    let options = egui::TextureOptions::LINEAR;
+                    if let Some(tex) = &mut self.animation
+                        && tex.resolution() == image.resolution()
+                    {
+                        tex.set_partial([0, 0], image.clone(), options);
                     } else {
-                        active.rest[self.frame - 1].1
-                    };
-                self.tex = None;
+                        self.animation = Some(ui.ctx().load_texture("animación", image.clone(), options));
+                    }
+                }
             }
             ui.ctx()
                 .request_repaint_after(self.next.saturating_duration_since(now));
         }
-        let tex = self.tex.get_or_insert_with(|| {
-            if self.frame == 0 {
-                active.first.clone()
-            } else {
-                ui.ctx().load_texture(
-                    "animación",
-                    active.rest[self.frame - 1].0.clone(),
-                    egui::TextureOptions::LINEAR,
-                )
-            }
-        });
-        let image = egui::Image::new(&*tex).uv(if self.hud.flip {
+        self.paint_photo(ui, self.photo_texture()?, frame);
+        Some(frame)
+    }
+    fn photo_texture(&self) -> Option<&egui::TextureHandle> {
+        if self.frame == 0 {
+            Some(&self.detail.as_ref().or(self.base.as_ref())?.first)
+        } else {
+            self.animation.as_ref()
+        }
+    }
+    fn paint_photo(&self, ui: &egui::Ui, tex: &egui::TextureHandle, frame: egui::Rect) {
+        let image = egui::Image::new(tex).uv(if self.hud.flip {
             egui::Rect::from_min_max(egui::pos2(1., 0.), egui::pos2(0., 1.))
         } else {
             egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.))
@@ -526,48 +508,16 @@ impl App {
                 )
                 .paint_at(ui, frame);
         }
-        Some(frame)
     }
 }
-// Recortar en coordenadas del SVG antes de aplicar el giro y el espejo del visor.
-fn svg_crop(
-    frame: egui::Rect,
-    window: egui::Rect,
-    rotation: u32,
-    flip: bool,
-    dpi: f32,
-) -> Option<(egui::Rect, photo::SvgView)> {
-    let turn = |v: Vec2, n: u32| match n % 4 {
+fn turn(v: Vec2, n: u32) -> Vec2 {
+    match n % 4 {
         1 => egui::vec2(-v.y, v.x),
         2 => -v,
         3 => egui::vec2(v.y, -v.x),
         _ => v,
-    };
-    let center = frame.center();
-    let visible = egui::Rect::from_center_size(
-        center + turn(window.center() - center, 4 - rotation % 4),
-        turn(window.size(), rotation).abs(),
-    );
-    let crop = visible.intersect(frame);
-    if !crop.is_positive() {
-        return None;
     }
-    let x = if flip {
-        frame.right() - crop.right()
-    } else {
-        crop.left() - frame.left()
-    };
-    let size = (crop.size() * dpi).ceil();
-    let view = photo::SvgView {
-        size: [size.x as u32, size.y as u32],
-        extent: (frame.size() * dpi).into(),
-        origin: [x * dpi, (crop.top() - frame.top()) * dpi],
-    };
-    let target =
-        egui::Rect::from_center_size(center + turn(crop.center() - center, rotation), crop.size());
-    Some((target, view))
 }
-
 impl eframe::App for App {
     fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
         self.chrome
@@ -591,11 +541,12 @@ impl eframe::App for App {
         if self.loader.monitor(ui)
             && !self.is_video
             && let Some(path) = self.path.clone()
+            && args::extension(&path) != "svg"
         {
             self.request += 1;
             self.requested = false;
             self.detail_failed = false;
-            self.loader.show(self.request, path);
+            self.loader.show(self.request, path, None);
         }
         if let Some(p) = ui.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_owned())) {
             self.bus.send(Event::Open(p));
@@ -650,7 +601,7 @@ impl eframe::App for App {
         } else {
             self.hud.opacity(ui, self.settings.options.seconds())
         };
-        self.glass.layer = None;
+        let mut glass_updated = false;
         if media
             && glass
             && !self.glass.solid
@@ -663,18 +614,26 @@ impl eframe::App for App {
             if self.is_video {
                 if let Some(texture) = self.video.texture() {
                     self.glass.update(ui, gpu, texture, rect, rotation, false);
+                    glass_updated = true;
                 }
-            } else if let Some(tex) = &self.tex {
+            } else if let Some(texture) = self.svg.as_ref().and_then(|svg| svg.texture()) {
+                self.glass.update(ui, gpu, texture, rect, 0, false);
+                glass_updated = true;
+            } else if let Some(tex) = self.photo_texture() {
                 let renderer = gpu.renderer.read();
                 if let Some(texture) = renderer.texture(&tex.id()).and_then(|t| t.texture.as_ref())
                 {
                     self.glass
                         .update(ui, gpu, texture, rect, self.rotation, self.hud.flip);
+                    glass_updated = true;
                 } else {
                     // egui sube las imágenes nuevas después del primer pase.
                     ui.ctx().request_repaint();
                 }
             }
+        }
+        if !glass_updated {
+            self.glass.layer = None;
         }
         if self.settings.open {
             self.menu(ui);
@@ -688,7 +647,8 @@ impl eframe::App for App {
                 self.downloads.show(ui, theme, &self.bus);
             }
         }
-        if self.tex.is_some() {
+        self.hud.flush_history(Some(ui.ctx()));
+        if self.bench && !self.measured && self.base.is_some() && media_frame.is_some() {
             self.measure(&format!(
                 "{} {}x{}",
                 self.meta.format, self.meta.size[0], self.meta.size[1]
@@ -697,6 +657,7 @@ impl eframe::App for App {
     }
     fn on_exit(&mut self) {
         self.chrome.hide();
+        self.hud.flush_history(None);
         self.video.shutdown();
     }
 }
@@ -766,17 +727,18 @@ fn run() -> Result<()> {
         "Visor",
         options,
         Box::new(move |cc| {
-            hud::fonts(&cc.egui_ctx);
             let (tx, rx) = mpsc::channel();
             let bus = Bus(tx, cc.egui_ctx.clone());
             let gpu = cc.wgpu_render_state.as_ref().context("Falta wgpu")?;
-            let max = gpu.device.limits().max_texture_dimension_2d;
+            let start_svg = path.as_ref().is_some_and(|p| args::extension(p) == "svg");
+            let loader = cache::Loader::new(bus.clone(), gpu.clone(), initial, start_svg);
+            hud::fonts(&cc.egui_ctx);
             let video = video::Player::new(bus.clone(), gpu.clone());
             instance.listen(bus.clone())?;
             let _instance = instance;
             let mut app = App {
                 _instance,
-                loader: cache::Loader::new(bus.clone(), max, initial),
+                loader,
                 log: log::start(bench, bus.clone()),
                 logo: cc.egui_ctx.load_texture(
                     "RVisor",
@@ -799,10 +761,11 @@ fn run() -> Result<()> {
                 rx,
                 path: None,
                 folder: vec![],
+                index: None,
                 request: 0,
                 base: None,
                 detail: None,
-                vector: None,
+                svg: None,
                 requested: false,
                 detail_failed: false,
                 meta: Default::default(),
@@ -810,7 +773,7 @@ fn run() -> Result<()> {
                 next: start,
                 downloads: Default::default(),
 
-                tex: None,
+                animation: None,
                 rotation: 0,
                 zoom: None,
                 offset: Vec2::ZERO,

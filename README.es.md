@@ -11,9 +11,9 @@
 Abrí una foto, recorré la carpeta con las flechas y reproducí videos en la misma ventana.<br>
 Convertí imágenes sin tocar los originales.
 
-**[Descargar instalador](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.15.1/Visor-1.15.1-x64.exe)** · **[Descargar ZIP portátil](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.15.1/Visor-1.15.1-portatil-x64.zip)**
+**[Descargar instalador](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.16.0/Visor-1.16.0-x64.exe)** · **[Descargar ZIP portátil](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.16.0/Visor-1.16.0-portatil-x64.zip)**
 
-[Versión 1.15.1](https://github.com/crkstudio/RVisor-1.0.0/releases/tag/v1.15.1) · [Última versión](https://github.com/crkstudio/RVisor-1.0.0/releases/latest) · [Sumas SHA-256](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.15.1/SHA256-1.15.1.txt) · [GPL-3.0-or-later](LICENSE)
+[Versión 1.16.0](https://github.com/crkstudio/RVisor-1.0.0/releases/tag/v1.16.0) · [Última versión](https://github.com/crkstudio/RVisor-1.0.0/releases/latest) · [Sumas SHA-256](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.16.0/SHA256-1.16.0.txt) · [GPL-3.0-or-later](LICENSE)
 
 </div>
 
@@ -33,7 +33,7 @@ Convertí imágenes sin tocar los originales.
 
 ## Instalación y uso
 
-Ejecutá Visor-1.15.1-x64.exe. Se instala para tu usuario en %LOCALAPPDATA%\Programs\VisorRust y crea un acceso en Inicio. Al terminar podés abrir Configuración → Aplicaciones → Aplicaciones predeterminadas y elegir Visor para las extensiones que quieras. El instalador no establece valores UserChoice. Podés desinstalar desde Aplicaciones instaladas.
+Ejecutá Visor-1.16.0-x64.exe. Se instala para tu usuario en %LOCALAPPDATA%\Programs\VisorRust y crea un acceso en Inicio. Al terminar podés abrir Configuración → Aplicaciones → Aplicaciones predeterminadas y elegir Visor para las extensiones que quieras. El instalador no establece valores UserChoice. Podés desinstalar desde Aplicaciones instaladas.
 
 La edición portátil se usa extrayendo todo el ZIP a una carpeta y ejecutando visor.exe. Mantené las tres DLL al lado del ejecutable. Abrí una foto o video con Ctrl+O, arrastralo a la ventana o ejecutá visor.exe "C:\Fotos\vacaciones 1.jpg". Una segunda apertura reutiliza la ventana de la sesión. Ambas ediciones comparten volumen y registro. La desinstalación conserva las preferencias personales.
 
@@ -100,7 +100,7 @@ Al iniciar y cada cuatro horas, RVisor consulta la última versión estable en G
 
 En **Configuración → Actualizaciones** podés desactivar **Actualizar y reiniciar automáticamente**, buscar manualmente o elegir un archivo firmado .visor. Si ya habías desactivado las búsquedas automáticas, se conserva tu preferencia.
 
-Para publicar una nueva versión estable, actualizá Cargo.toml y Cargo.lock, generá el paquete con `cargo xtask empaquetar --firmar` y comprobá la firma con `cargo test --release --bin visor paquete_firmado -- --ignored`. Creá un borrador de GitHub Releases con la etiqueta `vX.Y.Z`, adjuntá `Visor-X.Y.Z-x64.visor`, el instalador, el ZIP portátil, las fuentes y las sumas. Publicá como última versión una vez completadas las cargas. Los forks deben cambiar el repositorio en src/update/github.rs y usar su propia clave de firma.
+Para publicar una nueva versión estable, actualizá Cargo.toml y Cargo.lock, generá el paquete con `cargo xtask empaquetar --firmar --sin-pruebas` y comprobá la firma con `cargo test --release --bin visor paquete_firmado -- --ignored`. Creá un borrador de GitHub Releases con la etiqueta `vX.Y.Z`, adjuntá `Visor-X.Y.Z-x64.visor`, el instalador, el ZIP portátil, las fuentes y las sumas. Publicá como última versión una vez completadas las cargas. Los forks deben cambiar el repositorio en src/update/github.rs y usar su propia clave de firma.
 
 ## Actualizaciones locales
 
@@ -116,7 +116,7 @@ Pasá --benchmark al primer proceso para registrar las aperturas en %LOCALAPPDAT
 
 RVisor precarga hasta dos imágenes cercanas en formato JPG, JPEG, BMP o QOI. La caché guarda hasta 32 MiB de texturas de imágenes estáticas y se vacía al volver al inicio. Este límite excluye las imágenes activas, los búferes del decodificador, el detalle de zoom, la memoria del controlador gráfico y el video. Para los SVG, RVisor conserva los trazados y redibuja la zona visible al nivel de zoom actual.
 
-Al ampliar, se ve enseguida la textura disponible. Solo si está reducida, Visor vuelve a leer el archivo para cargar el detalle original hasta el límite de la GPU. Al ajustar o navegar, libera la textura de detalle. El porcentaje usa las dimensiones originales. La decodificación puede generar temporalmente el raster completo incluso al crear la vista de pantalla. Las fotos estáticas no conservan esa copia ni la vista en RAM tras la transferencia. En GIF y WebP animados se conservan los cuadros adicionales para repetir la animación.
+Al ampliar, se ve enseguida la textura disponible. RVisor vuelve a leer el archivo cuando el zoom requiere más píxeles de los que contiene esa textura. El detalle llega hasta el límite de la GPU y se libera al ajustar la imagen o navegar. El porcentaje usa las dimensiones originales. Para JPEG grandes, el decodificador puede generar directamente una vista reducida. Otros archivos pueden requerir temporalmente la imagen completa en RAM. Las fotos estáticas liberan los píxeles de la memoria principal tras la transferencia. En GIF y WebP animados se conservan los cuadros adicionales para repetir la animación.
 
 La primera foto se decodifica mientras se inicia wgpu. La interfaz, las fotos y el video comparten la misma superficie de wgpu. Para el video, libmpv entrega fotogramas RGB en memoria y el visor los sube a una textura. Este paso usa CPU y puede afectar al rendimiento con resoluciones altas.
 

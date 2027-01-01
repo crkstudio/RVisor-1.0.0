@@ -112,13 +112,15 @@ fn develop(src: &RawSource, max: [u32; 2], o: Orientation) -> Result<Decoded> {
     let o = Orientation::from_exif(raw.orientation.to_u16() as u8)
         .filter(|x| *x != Orientation::NoTransforms)
         .unwrap_or(o);
-    let image = RawDevelop::default()
-        .develop_intermediate(&raw)?
+    let developed = RawDevelop::default().develop_intermediate(&raw)?;
+    let model = raw.clean_model.clone();
+    drop(raw);
+    let image = developed
         .to_dynamic_image()
         .context("No se pudo revelar el RAW")?;
     let mut result = Decoded::single(image, max, o)?;
     result.meta.format = "RAW";
-    result.meta.camera = raw.clean_model.clone();
+    result.meta.camera = model;
     Ok(result)
 }
 pub(super) fn finish(data: &[u8], max: [u32; 2]) -> Result<Decoded> {

@@ -8,6 +8,8 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+const CACHE_BYTES: usize = 32 * 1024 * 1024;
+
 // La caché solo retiene el identificador de la textura del primer cuadro.
 // Los demás cuadros de animación se reutilizan en cada vuelta.
 #[derive(Clone)]
@@ -32,13 +34,11 @@ impl Ready {
             rest: frames.collect(),
         })
     }
-    fn bytes(&self) -> usize {
-        self.first.byte_size()
-            + self
-                .rest
-                .iter()
-                .map(|(im, _)| im.pixels().len() * 4)
-                .sum::<usize>()
+    pub fn needs_detail(&self, zoom: f32) -> bool {
+        let [w, h] = self.first.resolution();
+        let [width, height] = self.meta.size;
+        (width as f32 * zoom.min(1.)).round() > w as f32
+            || (height as f32 * zoom.min(1.)).round() > h as f32
     }
 }
 struct Entry {
@@ -54,21 +54,20 @@ impl Window {
     fn retain(&mut self, paths: &[PathBuf]) {
         self.items.retain(|e| paths.contains(&e.path));
     }
-    fn get(&mut self, path: &PathBuf, stamp: Option<SystemTime>) -> Option<Ready> {
+    fn get(&mut self, path: &PathBuf, stamp: Option<SystemTime>) -> Option<&Ready> {
         let i = self.items.iter().position(|e| &e.path == path)?;
         let e = self.items.remove(i)?;
         if stamp.is_none() || stamp != e.stamp {
             return None;
         }
-        let ready = e.photo.clone();
         self.items.push_front(e);
-        Some(ready)
+        Some(&self.items.front()?.photo)
     }
     fn put(&mut self, entry: Entry) {
         self.items.retain(|e| e.path != entry.path);
         self.items.push_front(entry);
         while self.items.len() > 5
-            || self.items.iter().map(|e| e.photo.bytes()).sum::<usize>() > 32 * 1024 * 1024
+            || self.items.iter().map(|e| e.photo.first.byte_size()).sum::<usize>() > CACHE_BYTES
         {
             self.items.pop_back();
         }
@@ -93,10 +92,9 @@ fn modified(path: &std::path::Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 enum Job {
-    Show(PathBuf, [u32; 2], Option<Initial>),
+    Show(PathBuf, [u32; 2], Option<Initial>, Option<Box<svg::Engine>>),
     Preload(PathBuf, Vec<PathBuf>),
     Detail(PathBuf),
-    Vector(Arc<resvg::usvg::Tree>, photo::SvgView),
     Clear,
 }
 
@@ -124,15 +122,14 @@ impl Initial {
         thread::Builder::new()
             .name("primera-foto".into())
             .spawn(move || {
-                if photo::is_video(&path) {
-                    let _ = tx.send(FirstFrame::Video);
-                    return;
-                }
-                let stamp = modified(&path);
-                let result = photo::load(&path, bounds, |preview| {
+                let mut stamp = None;
+                let result = photo::load_view(&path, bounds, &mut stamp, |preview| {
                     tx.send(FirstFrame::Preview(preview)).is_ok()
                 });
-                let _ = tx.send(FirstFrame::Image(result, stamp));
+                let _ = tx.send(match result {
+                    Some(image) => FirstFrame::Image(image, stamp),
+                    None => FirstFrame::Video,
+                });
             })
             .ok()?;
         Some(Self { bounds, frames })
@@ -167,7 +164,13 @@ pub struct Loader {
     screen: [u32; 2],
 }
 impl Loader {
-    pub fn new(bus: Bus, max: u32, initial: Option<Initial>) -> Self {
+    pub fn new(
+        bus: Bus,
+        gpu: eframe::egui_wgpu::RenderState,
+        initial: Option<Initial>,
+        start_svg: bool,
+    ) -> Self {
+        let max = gpu.device.limits().max_texture_dimension_2d;
         let bounds = initial
             .as_ref()
             .map_or([1920, 1080], |i| i.bounds)
@@ -188,7 +191,7 @@ impl Loader {
                 if id != current.load(Ordering::Acquire) {
                     continue;
                 }
-                if let Job::Show(path, bounds, first) = &job {
+                if let Job::Show(path, bounds, first, _) = &job {
                     let stamp = if first.is_some() {
                         None
                     } else {
@@ -200,10 +203,10 @@ impl Loader {
                             cache.items.clear();
                             screen = *bounds;
                         }
-                        cache.get(path, stamp)
+                    cache.get(path, stamp).cloned()
                     };
                     if let Some(ready) = hit {
-                        display.send(Event::Photo(id, Ok(ready)));
+                        display.send(Event::Photo(id, Ok(ready), None));
                         continue;
                     }
                 }
@@ -214,6 +217,14 @@ impl Loader {
         });
         let current = latest.clone();
         thread::spawn(move || {
+            // Compilar en paralelo con la creación de la ventana y la lectura inicial.
+            let mut engine = if start_svg {
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| svg::Engine::new(&gpu)))
+                    .ok()
+                    .and_then(Result::ok)
+            } else {
+                None
+            };
             let mut pending = VecDeque::new();
             loop {
                 let job = if pending.is_empty() {
@@ -223,21 +234,27 @@ impl Loader {
                 };
                 let (id, path, screen, show, first) = match job {
                     Some((id, _, _)) if id != current.load(Ordering::Acquire) => continue,
-                    Some((id, Job::Show(path, _, first), screen)) => {
+                    Some((id, Job::Show(path, _, first, previous), screen)) => {
+                        if previous.is_some() || args::extension(&path) != "svg" {
+                            engine = previous;
+                        }
                         pending.clear();
                         (id, path, screen, true, first)
                     }
                     Some((id, Job::Preload(path, mut paths), screen)) => {
-                        pending = paths.iter().cloned().map(|p| (id, p, screen)).collect();
                         paths.push(path);
-                        cache
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .retain(&paths);
-                        bus.1.request_repaint();
+                        let mut window = cache.lock().unwrap_or_else(|e| e.into_inner());
+                        let count = window.items.len();
+                        window.retain(&paths);
+                        if count != window.items.len() {
+                            bus.1.request_repaint();
+                        }
+                        paths.pop();
+                        pending = paths.into_iter().map(|p| (id, p, screen)).collect();
                         continue;
                     }
                     Some((_, Job::Clear, _)) => {
+                        engine = None;
                         pending.clear();
                         cache
                             .lock()
@@ -247,19 +264,10 @@ impl Loader {
                         bus.1.request_repaint();
                         continue;
                     }
-                    Some((id, Job::Vector(tree, view), _)) => {
-                        let image = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            view.render(&tree)
-                        }))
-                        .unwrap_or_else(|_| Err(anyhow::anyhow!("Error al dibujar el SVG")));
-                        if id == current.load(Ordering::Acquire) {
-                            bus.send(Event::Vector(id, view, image));
-                        }
-                        continue;
-                    }
                     Some((id, Job::Detail(path), _)) => {
-                        let r =
-                            photo::load(&path, [max; 2], |_| id == current.load(Ordering::Acquire));
+                        let r = photo::load(&path, [max; 2], usize::MAX, |_| {
+                            id == current.load(Ordering::Acquire)
+                        });
                         if id == current.load(Ordering::Acquire) {
                             bus.send(Event::Detail(id, r));
                         }
@@ -276,35 +284,31 @@ impl Loader {
                 if !valid() {
                     continue;
                 }
-                let mut stamp = if first.is_some() {
-                    None
-                } else {
-                    modified(&path)
-                };
-                if !show
-                    && cache
+                let mut stamp = None;
+                if !show {
+                    let time = modified(&path);
+                    if cache
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
-                        .get(&path, stamp)
+                        .get(&path, time)
                         .is_some()
-                {
-                    continue;
+                    {
+                        continue;
+                    }
                 }
                 let preview = |preview| {
                     if !valid() {
                         return false;
                     }
                     if show {
-                        bus.send(Event::Photo(id, Ready::upload(&bus.1, preview)));
+                        bus.send(Event::Photo(id, Ready::upload(&bus.1, preview), None));
                     }
                     true
                 };
                 let result = if let Some(start) = first {
                     start.receive(&mut stamp, preview)
-                } else if photo::is_video(&path) {
-                    None
                 } else {
-                    Some(photo::load(&path, screen, preview))
+                    photo::load_view(&path, screen, &mut stamp, preview)
                 };
                 let Some(result) = result else {
                     if show && valid() {
@@ -315,10 +319,17 @@ impl Loader {
                 if !valid() {
                     continue;
                 }
+                // No subir a la GPU una precarga que se descartaría inmediatamente.
+                let cacheable = stamp.is_some() && result.as_ref().is_ok_and(|d| {
+                    d.meta.vector.is_none()
+                        && matches!(d.frames.as_slice(), [(im, _)] if im.pixels().len() <= CACHE_BYTES / 4)
+                });
+                if !show && !cacheable {
+                    continue;
+                }
                 let r = result.and_then(|d| Ready::upload(&bus.1, d));
                 if let Ok(photo) = &r
-                    && photo.meta.vector.is_none()
-                    && photo.rest.is_empty()
+                    && cacheable
                 {
                     let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
                     if valid() {
@@ -330,7 +341,23 @@ impl Loader {
                     }
                 }
                 if show {
-                    bus.send(Event::Photo(id, r));
+                    let mut svg = None;
+                    let r = r.and_then(|mut photo| {
+                        if let Some(tree) = photo.meta.vector.take() {
+                            svg = Some(
+                                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                    svg::Svg::new(&gpu, &tree, engine.take())
+                                }))
+                                .map_err(|_| {
+                                    anyhow::anyhow!("Error al preparar el SVG en Vello")
+                                })??,
+                            );
+                        }
+                        Ok(photo)
+                    });
+                    if valid() {
+                        bus.send(Event::Photo(id, r, svg));
+                    }
                 } else {
                     bus.1.request_repaint();
                 }
@@ -352,13 +379,18 @@ impl Loader {
         let bounds = [px.x, px.y].map(|d| (d.round() as u32).clamp(1, self.max));
         std::mem::replace(&mut self.screen, bounds) != bounds
     }
-    pub fn show(&mut self, id: u64, path: PathBuf) {
+    pub fn show(&mut self, id: u64, path: PathBuf, previous: Option<Box<svg::Svg>>) {
         self.latest.store(id, Ordering::Release);
         let first = self
             .initial
             .take()
             .filter(|start| start.bounds == self.screen);
-        let _ = self.tx.send((id, Job::Show(path, self.screen, first)));
+        let engine = previous
+            .filter(|_| args::extension(&path) == "svg")
+            .and_then(svg::Svg::release_engine);
+        let _ = self
+            .tx
+            .send((id, Job::Show(path, self.screen, first, engine)));
     }
     pub fn preload(&self, id: u64, path: PathBuf, paths: Vec<PathBuf>) {
         let paths = paths
@@ -371,9 +403,6 @@ impl Loader {
     pub fn clear(&self, id: u64) {
         self.latest.store(id, Ordering::Release);
         let _ = self.tx.send((id, Job::Clear));
-    }
-    pub fn vector(&self, id: u64, tree: Arc<resvg::usvg::Tree>, view: photo::SvgView) {
-        let _ = self.tx.send((id, Job::Vector(tree, view)));
     }
     pub fn detail(&self, id: u64, path: PathBuf) {
         let _ = self.tx.send((id, Job::Detail(path)));
@@ -449,7 +478,7 @@ mod tests {
         let ctx = egui::Context::default();
         let pixels = Arc::new(egui::ColorImage::from_rgb([1, 1], &[1, 2, 3]));
         let weak = Arc::downgrade(&pixels);
-        let photo = Ready::upload(
+        let mut photo = Ready::upload(
             &ctx,
             photo::Decoded {
                 frames: vec![(pixels, Duration::ZERO)],
@@ -458,6 +487,9 @@ mod tests {
         )?;
         ctx.tex_manager().write().take_delta().clear();
         assert!(weak.upgrade().is_none());
+        photo.meta.size = [10, 10];
+        assert!(!photo.needs_detail(0.1));
+        assert!(photo.needs_detail(0.2));
         let mut cache = Window::default();
         let stamp = Some(SystemTime::UNIX_EPOCH);
         for name in ["a", "b", "c", "d", "e", "f"] {

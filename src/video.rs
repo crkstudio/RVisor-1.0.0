@@ -57,10 +57,20 @@ fn run(m: Arc<Mpv>, bus: Bus, rx: Receiver<Action>) {
     let mut active = false;
     let mut first = false;
     let mut last = Instant::now();
+    let mut last_action = last;
+    let mut saved_volume = volume;
     let mut prev = State::default();
-    loop {
+    'player: loop {
+        let idle = prev.paused && last_action.elapsed() >= Duration::from_millis(300);
         let action = if active {
-            match rx.recv_timeout(Duration::from_millis(30)) {
+            let wait = if first {
+                Duration::from_millis(30)
+            } else if idle {
+                Duration::from_secs(1)
+            } else {
+                Duration::from_millis(100).saturating_sub(last.elapsed())
+            };
+            match rx.recv_timeout(wait) {
                 Ok(a) => Some(a),
                 Err(mpsc::RecvTimeoutError::Timeout) => None,
                 Err(_) => break,
@@ -68,6 +78,9 @@ fn run(m: Arc<Mpv>, bus: Bus, rx: Receiver<Action>) {
         } else {
             rx.recv().ok()
         };
+        if action.is_some() {
+            last_action = Instant::now();
+        }
         match action {
             Some(Action::Quit) => break,
             Some(Action::Load(path, n)) => {
@@ -122,7 +135,6 @@ fn run(m: Arc<Mpv>, bus: Bus, rx: Receiver<Action>) {
                 .clamp(0, 100);
                 let _ = m.set_property("volume", volume as f64);
                 let _ = m.set_property("mute", "no");
-                let _ = std::fs::write(&settings, volume.to_string());
             }
             Some(Action::Mute) => {
                 let _ = m.command("cycle", &["mute"]);
@@ -169,11 +181,17 @@ fn run(m: Arc<Mpv>, bus: Bus, rx: Receiver<Action>) {
                     bus.send(Event::Video(id, Err("Video dañado o incompatible".into())));
                     active = false;
                 }
-                Ok(MpvEvent::Shutdown) => return,
+                Ok(MpvEvent::Shutdown) => break 'player,
                 _ => {}
             }
         }
-        if active && !first && last.elapsed() >= Duration::from_millis(100) {
+        if saved_volume != volume
+            && (!active || last_action.elapsed() >= Duration::from_millis(200))
+            && std::fs::write(&settings, volume.to_string()).is_ok()
+        {
+            saved_volume = volume;
+        }
+        if active && !first && (idle || last.elapsed() >= Duration::from_millis(100)) {
             last = Instant::now();
             let yes = |k| m.get_property::<String>(k).is_ok_and(|s| s == "yes");
             let val = |k| m.get_property::<f64>(k).unwrap_or_default().max(0.);
@@ -193,6 +211,9 @@ fn run(m: Arc<Mpv>, bus: Bus, rx: Receiver<Action>) {
                 bus.send(Event::State(id, state));
             }
         }
+    }
+    if volume != saved_volume {
+        let _ = std::fs::write(&settings, volume.to_string());
     }
 }
 impl Player {

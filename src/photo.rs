@@ -1,7 +1,12 @@
 use anyhow::{Context, Result, ensure};
 use eframe::egui::ColorImage;
 use image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageReader, metadata::Orientation};
-use std::{io::Cursor, path::Path, sync::Arc, time::Duration};
+use std::{
+    io::{BufRead, BufReader, Cursor, Read},
+    path::Path,
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
 pub type Photo = Vec<(Arc<ColorImage>, Duration)>;
 const MIB: usize = 1024 * 1024;
 fn check(w: u32, h: u32) -> Result<()> {
@@ -13,17 +18,28 @@ fn check(w: u32, h: u32) -> Result<()> {
 }
 // Promedio por áreas enteras para RGB8. Una fila de acumuladores evita
 // reservar una segunda imagen intermedia y permite leer el original en orden.
-fn reduce_rgb(im: &image::RgbImage, max: [u32; 2]) -> ColorImage {
+fn reduce_rgb(im: &image::RgbImage, max: [u32; 2], orientation: Orientation) -> ColorImage {
+    use Orientation::*;
+    let transpose = swaps_axes(orientation);
+    let flip_x = matches!(orientation, FlipHorizontal | Rotate180 | Rotate270 | Rotate270FlipH);
+    let flip_y = matches!(orientation, FlipVertical | Rotate180 | Rotate90 | Rotate270FlipH);
     let (w, h) = (im.width() as usize, im.height() as usize);
     let scale = (max[0] as f64 / w as f64).min(max[1] as f64 / h as f64);
     let width = ((w as f64 * scale).round() as usize).max(1);
     let height = ((h as f64 * scale).round() as usize).max(1);
+    let size = if transpose { [height, width] } else { [width, height] };
     let mut output = Vec::with_capacity(width * height);
+    if orientation != NoTransforms {
+        output.resize(width * height, eframe::egui::Color32::BLACK);
+    }
     let mut sums = vec![0u32; w * 3];
-    let ends: Vec<_> = (1..=width).map(|x| (x * w + width / 2) / width).collect();
+    // En un eje invertido, los empates se redondean hacia el borde contrario.
+    let bias_x = (width - usize::from(flip_x)) / 2;
+    let bias_y = (height - usize::from(flip_y)) / 2;
+    let ends: Vec<_> = (1..=width).map(|x| (x * w + bias_x) / width).collect();
     let mut top = 0;
     for y in 1..=height {
-        let bottom = (y * h + height / 2) / height;
+        let bottom = (y * h + bias_y) / height;
         sums.fill(0);
         for row in im.as_raw()[top * w * 3..bottom * w * 3].chunks_exact(w * 3) {
             for (acc, &v) in sums.iter_mut().zip(row) {
@@ -31,7 +47,7 @@ fn reduce_rgb(im: &image::RgbImage, max: [u32; 2]) -> ColorImage {
             }
         }
         let mut left = 0;
-        for &right in &ends {
+        for (x, &right) in ends.iter().enumerate() {
             let n = ((right - left) * (bottom - top)) as u64;
             let mut rgb = [n / 2; 3];
             for px in sums[left * 3..right * 3].as_chunks::<3>().0 {
@@ -40,19 +56,33 @@ fn reduce_rgb(im: &image::RgbImage, max: [u32; 2]) -> ColorImage {
                 }
             }
             let [r, g, b] = rgb.map(|v| (v / n) as u8);
-            output.push(eframe::egui::Color32::from_rgb(r, g, b));
+            let pixel = eframe::egui::Color32::from_rgb(r, g, b);
+            if orientation == NoTransforms {
+                output.push(pixel);
+            } else {
+                let col = if flip_x { width - 1 - x } else { x };
+                let row = if flip_y { height - y } else { y - 1 };
+                let i = if transpose { col * height + row } else { row * width + col };
+                output[i] = pixel;
+            }
             left = right;
         }
         top = bottom;
     }
-    ColorImage::new([width, height], output)
+    ColorImage::new(size, output)
 }
 fn pixels(mut im: DynamicImage, max: [u32; 2], orientation: Orientation) -> Arc<ColorImage> {
+    if let Some(rgb) = im.as_rgb8() {
+        let mut bounds = max;
+        if swaps_axes(orientation) {
+            bounds.swap(0, 1);
+        }
+        if im.width() > bounds[0] || im.height() > bounds[1] {
+            return Arc::new(reduce_rgb(rgb, bounds, orientation));
+        }
+    }
     im.apply_orientation(orientation);
     if im.width() > max[0] || im.height() > max[1] {
-        if let Some(rgb) = im.as_rgb8() {
-            return Arc::new(reduce_rgb(rgb, max));
-        }
         im = im.thumbnail(max[0], max[1]);
     }
     let size = [im.width() as usize, im.height() as usize];
@@ -62,10 +92,18 @@ fn pixels(mut im: DynamicImage, max: [u32; 2], orientation: Orientation) -> Arc<
         ColorImage::from_rgba_unmultiplied(size, &im.into_rgba8())
     })
 }
-fn frames(iter: image::Frames<'_>, max: [u32; 2]) -> Result<Photo> {
+fn animation<'a>(
+    mut decoder: impl ImageDecoder + AnimationDecoder<'a> + 'a,
+    max: [u32; 2],
+    limit: usize,
+) -> Result<Decoded> {
+    decoder.set_limits(limits())?;
+    let (w, h) = decoder.dimensions();
+    check(w, h)?;
+    ensure!(decoder.total_bytes() <= 320 * MIB as u64, "Imagen demasiado grande");
     let mut out = vec![];
     let mut bytes = 0usize;
-    for f in iter {
+    for f in decoder.into_frames().take(limit) {
         let f = f?;
         let delay = Duration::from(f.delay()).max(Duration::from_millis(10));
         let im = f.into_buffer();
@@ -78,7 +116,10 @@ fn frames(iter: image::Frames<'_>, max: [u32; 2]) -> Result<Photo> {
         out.push((pixels(im.into(), max, Orientation::NoTransforms), delay));
     }
     ensure!(!out.is_empty(), "Sin cuadros");
-    Ok(out)
+    Ok(Decoded {
+        frames: out,
+        meta: Meta { size: [w, h], ..Default::default() },
+    })
 }
 
 #[derive(Clone, Default)]
@@ -94,17 +135,15 @@ pub struct Decoded {
     pub frames: Photo,
     pub meta: Meta,
 }
+fn swaps_axes(orientation: Orientation) -> bool {
+    use Orientation::*;
+    matches!(orientation, Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH)
+}
 impl Decoded {
     fn single(im: DynamicImage, max: [u32; 2], orientation: Orientation) -> Result<Self> {
         check(im.width(), im.height())?;
         let mut size = [im.width(), im.height()];
-        if matches!(
-            orientation,
-            Orientation::Rotate90
-                | Orientation::Rotate270
-                | Orientation::Rotate90FlipH
-                | Orientation::Rotate270FlipH
-        ) {
+        if swaps_axes(orientation) {
             size.swap(0, 1);
         }
         Ok(Self {
@@ -180,17 +219,47 @@ impl Decoder for Jpeg {
         d.starts_with(&[255, 216, 255])
     }
     fn decode(&self, d: &[u8], max: [u32; 2], o: Orientation) -> Result<Decoded> {
-        let options = DecoderOptions::default()
-            .set_max_width(65536)
-            .set_max_height(65536)
-            .jpeg_set_out_colorspace(ColorSpace::RGB);
-        let mut r = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(d), options);
+        use zune_jpeg::{JpegDecoder, JpegScale};
+        let open = || {
+            let options = DecoderOptions::default()
+                .set_max_width(65536)
+                .set_max_height(65536)
+                .jpeg_set_out_colorspace(ColorSpace::RGB);
+            JpegDecoder::new_with_options(ZCursor::new(d), options)
+        };
+        let mut r = open();
         r.decode_headers()
             .map_err(|_| anyhow::anyhow!("Cabecera JPEG inválida"))?;
         let dims = r.dimensions().context("Sin dimensiones")?;
         check(dims.0 as u32, dims.1 as u32)?;
+        let mut original = [dims.0 as u32, dims.1 as u32];
+        if swaps_axes(o) {
+            original.swap(0, 1);
+        }
+        // Reconstruir sólo los bloques necesarios para cubrir la vista, sin ampliar.
+        let scale = [
+            JpegScale::Eighth, JpegScale::Quarter, JpegScale::ThreeEighths, JpegScale::Half,
+        ].into_iter().find(|s| {
+            (0..2).any(|i| original[i] as usize * s.numerator() >= max[i] as usize * s.denominator())
+        });
+        if let Some(scale) = scale
+            && let Some(small) = r.scaled_dimensions(scale)
+            && let Some(len) = r.scaled_output_buffer_size(scale)
+        {
+            let mut bytes = vec![0; len];
+            if r.decode_scaled_into(scale, &mut bytes).is_ok() {
+                let image = raster(bytes, small, r.output_colorspace())?;
+                drop(r);
+                let mut decoded = Decoded::single(image, max, o)?;
+                decoded.meta.size = original;
+                return Ok(decoded);
+            }
+            r = open();
+        }
         let bytes = r.decode().map_err(|_| anyhow::anyhow!("JPEG dañado"))?;
-        Decoded::single(raster(bytes, dims, r.output_colorspace())?, max, o)
+        let image = raster(bytes, dims, r.output_colorspace())?;
+        drop(r);
+        Decoded::single(image, max, o)
     }
 }
 struct Png;
@@ -212,6 +281,27 @@ impl Decoder for Png {
             .map_err(|_| anyhow::anyhow!("Cabecera PNG inválida"))?;
         let dims = r.dimensions().context("Sin dimensiones")?;
         check(dims.0 as u32, dims.1 as u32)?;
+        let size = [dims.0 as u32, dims.1 as u32];
+        if o == Orientation::NoTransforms
+            && size[0] <= max[0] && size[1] <= max[1]
+            && r.colorspace() == Some(ColorSpace::RGBA)
+            && r.output_buffer_size() == Some(dims.0 * dims.1 * 4)
+            && !r.is_animated()
+        {
+            let mut image = ColorImage::filled([dims.0, dims.1], eframe::egui::Color32::TRANSPARENT);
+            r.decode_into(bytemuck::cast_slice_mut(image.pixels_mut()))
+                .map_err(|_| anyhow::anyhow!("PNG dañado"))?;
+            for pixel in image.pixels_mut() {
+                if pixel.a() != 255 {
+                    let [r, g, b, a] = pixel.to_array();
+                    *pixel = eframe::egui::Color32::from_rgba_unmultiplied(r, g, b, a);
+                }
+            }
+            return Ok(Decoded {
+                frames: vec![(Arc::new(image), Duration::ZERO)],
+                meta: Meta { size, ..Default::default() },
+            });
+        }
         let bytes = r.decode_raw().map_err(|_| anyhow::anyhow!("PNG dañado"))?;
         Decoded::single(raster(bytes, dims, r.colorspace())?, max, o)
     }
@@ -228,21 +318,60 @@ impl SvgView {
         use resvg::tiny_skia::{PixmapMut, Transform};
         let [w, h] = self.size;
         check(w, h)?;
+        let sx = self.extent[0] / tree.size().width();
+        let sy = self.extent[1] / tree.size().height();
         let mut image =
             ColorImage::filled([w as usize, h as usize], eframe::egui::Color32::TRANSPARENT);
-        let mut target = PixmapMut::from_bytes(bytemuck::cast_slice_mut(image.pixels_mut()), w, h)
-            .context("Tamaño SVG inválido")?;
-        let scale = Transform::from_row(
-            self.extent[0] / tree.size().width(),
-            0.,
-            0.,
-            self.extent[1] / tree.size().height(),
-            -self.origin[0],
-            -self.origin[1],
-        );
-        resvg::render(tree, scale, &mut target);
+        let draw = |pixels: &mut [u8], x: u32, y: u32, width, height| -> Result<()> {
+            let mut target = PixmapMut::from_bytes(pixels, width, height)
+                .context("Tamaño SVG inválido")?;
+            let transform = Transform::from_row(
+                sx, 0., 0., sy, -self.origin[0] - x as f32, -self.origin[1] - y as f32,
+            );
+            resvg::render(tree, transform, &mut target);
+            Ok(())
+        };
+        let pixels = bytemuck::cast_slice_mut(image.pixels_mut());
+        // resvg permite capas de 5×5 lienzos. Solo subdividir si hay capas grandes.
+        const TILE: u32 = 384;
+        if (w <= TILE && h <= TILE) || !large_layer(tree.root(), sx * sy) {
+            draw(pixels, 0, 0, w, h)?;
+            return Ok(image);
+        }
+        // Mantener el margen de los filtros incluso en el último bloque de cada fila.
+        let mut tile = vec![0; (TILE * TILE * 4) as usize];
+        for y in (0..h).step_by(TILE as usize) {
+            for x in (0..w).step_by(TILE as usize) {
+                tile.fill(0);
+                draw(&mut tile, x, y, TILE, TILE)?;
+                let bytes = TILE.min(w - x) as usize * 4;
+                let rows = TILE.min(h - y) as usize;
+                for (i, row) in tile.chunks_exact(TILE as usize * 4).take(rows).enumerate() {
+                    let start = ((y as usize + i) * w as usize + x as usize) * 4;
+                    pixels[start..start + bytes].copy_from_slice(&row[..bytes]);
+                }
+            }
+        }
         Ok(image)
     }
+}
+
+fn large_layer(group: &resvg::usvg::Group, scale_area: f32) -> bool {
+    if group.should_isolate() {
+        let bounds = group.abs_layer_bounding_box();
+        let limit = if group.filters().is_empty() {
+            4_000_000.
+        } else {
+            1_000_000.
+        };
+        if bounds.width() * bounds.height() * scale_area > limit {
+            return true;
+        }
+    }
+    group.children().iter().any(|node| match node {
+        resvg::usvg::Node::Group(child) => large_layer(child, scale_area),
+        _ => false,
+    })
 }
 
 struct Svg;
@@ -312,46 +441,19 @@ impl Decoder for Common {
     fn decode(&self, data: &[u8], max: [u32; 2], o: Orientation) -> Result<Decoded> {
         let mut r = ImageReader::with_format(Cursor::new(data), self.0);
         r.limits(limits());
-        let mut decoder = r.into_decoder()?;
-        let (w, h) = decoder.dimensions();
-        check(w, h)?;
-        ensure!(
-            decoder.total_bytes() <= 320 * MIB as u64,
-            "Imagen demasiado grande"
-        );
-        let anim = match self.0 {
-            F::Gif => {
-                let mut d = image::codecs::gif::GifDecoder::new(Cursor::new(data))?;
-                d.set_limits(limits())?;
-                Some(frames(d.into_frames(), max)?)
-            }
-            F::WebP => {
-                let mut d = image::codecs::webp::WebPDecoder::new(Cursor::new(data))?;
-                if d.has_animation() {
-                    d.set_limits(limits())?;
-                    Some(frames(d.into_frames(), max)?)
-                } else {
-                    None
-                }
-            }
-            _ => None,
-        };
-        if let Some(frames) = anim {
-            return Ok(Decoded {
-                frames,
-                meta: Meta {
-                    size: [w, h],
-                    ..Default::default()
-                },
-            });
-        }
-        let orient = if o == Orientation::NoTransforms {
-            decoder.orientation().unwrap_or(o)
-        } else {
-            o
-        };
-        Decoded::single(DynamicImage::from_decoder(decoder)?, max, orient)
+        still(r.into_decoder()?, max, o)
     }
+}
+fn still(mut decoder: impl ImageDecoder, max: [u32; 2], o: Orientation) -> Result<Decoded> {
+    let (w, h) = decoder.dimensions();
+    check(w, h)?;
+    ensure!(decoder.total_bytes() <= 320 * MIB as u64, "Imagen demasiado grande");
+    let orient = if o == Orientation::NoTransforms {
+        decoder.orientation().unwrap_or(o)
+    } else {
+        o
+    };
+    Decoded::single(DynamicImage::from_decoder(decoder)?, max, orient)
 }
 #[cfg(feature = "avif")]
 mod avif;
@@ -366,8 +468,6 @@ static DECODERS: &[&dyn Decoder] = &[
     &avif::Avif,
     &Jpeg,
     &Png,
-    &Common(F::Gif),
-    &Common(F::WebP),
     &Common(F::Bmp),
     #[cfg(feature = "raw")]
     &raw::Raw,
@@ -381,24 +481,40 @@ static DECODERS: &[&dyn Decoder] = &[
     &Common(F::Dds),
     &Common(F::Pnm),
 ];
+#[cfg(test)]
 fn decode(data: &[u8], max: [u32; 2]) -> Result<Decoded> {
-    let decoder = DECODERS
-        .iter()
-        .find(|d| d.accepts(data))
-        .context("Formato desconocido o archivo dañado")?;
+    decode_file(data, max, usize::MAX, false)
+}
+fn decode_file(data: &[u8], max: [u32; 2], limit: usize, tga: bool) -> Result<Decoded> {
     let (o, camera) = metadata(data);
-    let mut out = decoder.decode(data, max, o)?;
+    let (mut out, format) = match image::guess_format(data) {
+        Ok(F::Gif) => {
+            let d = image::codecs::gif::GifDecoder::new(Cursor::new(data))?;
+            (animation(d, max, limit)?, "GIF")
+        }
+        Ok(F::WebP) => {
+            let mut d = image::codecs::webp::WebPDecoder::new(Cursor::new(data))?;
+            if d.has_animation() {
+                (animation(d, max, limit)?, "WebP")
+            } else {
+                d.set_limits(limits())?;
+                (still(d, max, o)?, "WebP")
+            }
+        }
+        _ => {
+            let decoder = DECODERS.iter().find(|d| d.accepts(data)).copied()
+                .or_else(|| tga.then_some(&Common(F::Tga) as &dyn Decoder))
+                .context("Formato desconocido o archivo dañado")?;
+            (decoder.decode(data, max, o)?, decoder.name())
+        }
+    };
     out.meta.camera = camera;
-    out.meta.format = decoder.name();
+    out.meta.format = format;
     Ok(out)
 }
 // Clasificación en el hilo de carga, incluso si la extensión está equivocada.
-pub fn is_video(path: &Path) -> bool {
-    use std::io::Read;
-    let mut buf = [0; 128];
-    let Ok(n) = std::fs::File::open(path).and_then(|mut f| f.read(&mut buf)) else {
-        return false;
-    };
+fn is_video(path: &Path, buf: &[u8]) -> bool {
+    let n = buf.len().min(128);
     let d = &buf[..n];
     if d.starts_with(b"\x1a\x45\xdf\xa3") || d.get(8..12) == Some(b"AVI ") {
         return true;
@@ -422,25 +538,45 @@ pub fn is_video(path: &Path) -> bool {
         && !d.starts_with(&[255, 10])
         && d.get(4..8) != Some(b"JXL ")
 }
-pub fn load(path: &Path, max: [u32; 2], early: impl Fn(Decoded) -> bool) -> Result<Decoded> {
-    use std::io::Read;
+pub fn load_view(
+    path: &Path,
+    max: [u32; 2],
+    stamp: &mut Option<SystemTime>,
+    early: impl Fn(Decoded) -> bool,
+) -> Option<Result<Decoded>> {
+    let mut file = match std::fs::File::open(path) {
+        Ok(file) => BufReader::new(file),
+        Err(e) => return Some(Err(e).context("No se pudo abrir la foto")),
+    };
+    if file.fill_buf().is_ok_and(|buf| is_video(path, buf)) {
+        return None;
+    }
+    // Para SVG solo se necesita una miniatura para el historial. Copiar y exportar usan load.
+    let bounds = if crate::args::extension(path) == "svg" { [96, 96] } else { max };
+    Some(load_file(file, path, bounds, stamp, usize::MAX, early))
+}
+pub fn load(path: &Path, max: [u32; 2], limit: usize, early: impl Fn(Decoded) -> bool) -> Result<Decoded> {
+    let file = std::fs::File::open(path).context("No se pudo abrir la foto")?;
+    load_file(BufReader::new(file), path, max, &mut None, limit, early)
+}
+fn load_file(
+    file: BufReader<std::fs::File>,
+    path: &Path,
+    max: [u32; 2],
+    stamp: &mut Option<SystemTime>,
+    limit: usize,
+    early: impl Fn(Decoded) -> bool,
+) -> Result<Decoded> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let file = std::fs::File::open(path).context("No se pudo abrir la foto")?;
-        let len = file.metadata()?.len();
+        let metadata = file.get_ref().metadata()?;
+        *stamp = metadata.modified().ok();
+        let len = metadata.len();
         ensure!(len <= 256 * MIB as u64, "Archivo demasiado grande");
         let mut data = Vec::with_capacity(len as usize);
         file.take(len).read_to_end(&mut data)?;
         // TGA carece de una firma obligatoria.
-        let out = if crate::args::extension(path) == "tga"
-            && !DECODERS.iter().any(|d| d.accepts(&data))
-        {
-            let mut out = Common(F::Tga).decode(&data, max, Orientation::NoTransforms)?;
-            out.meta.format = "TGA";
-            Ok(out)
-        } else {
-            decode(&data, max)
-        }
-        .context("Foto dañada o fuera de los límites")?;
+        let out = decode_file(&data, max, limit, crate::args::extension(path) == "tga")
+            .context("Foto dañada o fuera de los límites")?;
         if out.meta.preview && early(out.clone()) {
             #[cfg(feature = "raw")]
             if let Ok(Ok(mut full)) = std::panic::catch_unwind(|| raw::finish(&data, max)) {
@@ -457,6 +593,30 @@ pub fn load(path: &Path, max: [u32; 2], early: impl Fn(Decoded) -> bool) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn svg_zoom_cruza_bloques() -> Result<()> {
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+            <g opacity=".5">
+                <rect width="50" height="100" fill="red"/>
+                <rect x="50" width="50" height="100" fill="blue"/>
+            </g>
+        </svg>"#;
+        let photo = decode(svg, [100, 100])?;
+        let image = SvgView {
+            size: [401, 389],
+            extent: [5000., 5000.],
+            origin: [2115., 1000.],
+        }
+        .render(photo.meta.vector.as_deref().context("Falta SVG")?)?;
+        for row in image.pixels().chunks_exact(401) {
+            assert_eq!(row[383].to_array(), [128, 0, 0, 128]);
+            assert_eq!(row[384].to_array(), [128, 0, 0, 128]);
+            assert_eq!(row[385].to_array(), [0, 0, 128, 128]);
+            assert_eq!(row[400].to_array(), [0, 0, 128, 128]);
+        }
+        Ok(())
+    }
+
     #[test]
     fn svg_transparente() -> Result<()> {
         let svg=br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40"><rect width="40" height="40" fill="red" opacity=".5"/></svg>"#;
@@ -481,11 +641,22 @@ mod tests {
         let im = image::RgbImage::from_fn(4, 2, |x, y| {
             image::Rgb([(x * 30) as u8, (y * 100) as u8, 255])
         });
-        let view = reduce_rgb(&im, [2, 1]);
+        let view = reduce_rgb(&im, [2, 1], Orientation::NoTransforms);
         assert_eq!(view.pixels()[0].to_array(), [15, 50, 255, 255]);
         assert_eq!(view.pixels()[1].to_array(), [75, 50, 255, 255]);
         let thin = image::RgbImage::new(1, 4095);
-        assert_eq!(reduce_rgb(&thin, [1920, 1080]).resolution(), [1, 1080]);
+        assert_eq!(reduce_rgb(&thin, [1920, 1080], Orientation::NoTransforms).resolution(), [1, 1080]);
+    }
+    #[test]
+    fn reduccion_con_exif() {
+        let im = image::RgbImage::from_fn(13, 9, |x, y| image::Rgb([x as u8, y as u8, 10]));
+        for tag in 1..=8 {
+            let orientation = Orientation::from_exif(tag).unwrap();
+            let mut rotated = DynamicImage::ImageRgb8(im.clone());
+            rotated.apply_orientation(orientation);
+            let expected = reduce_rgb(rotated.as_rgb8().unwrap(), [6, 6], Orientation::NoTransforms);
+            assert_eq!(reduce_rgb(&im, [6, 6], orientation), expected);
+        }
     }
     #[test]
     fn monitor_y_orientacion() -> Result<()> {
@@ -513,6 +684,15 @@ mod tests {
             assert!(decode(magic, [4096; 2]).is_err());
         }
         assert!(check(60000, 60000).is_err());
+    }
+    #[test]
+    fn jpeg_reducido_conserva_tamano_original() -> Result<()> {
+        let mut data = Cursor::new(Vec::new());
+        DynamicImage::new_rgb8(800, 600).write_to(&mut data, F::Jpeg)?;
+        let view = Jpeg.decode(data.get_ref(), [150, 200], Orientation::Rotate90)?;
+        assert_eq!(view.meta.size, [600, 800]);
+        assert_eq!(view.frames[0].0.resolution(), [150, 200]);
+        Ok(())
     }
     #[test]
     fn por_contenido() -> Result<()> {

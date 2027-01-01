@@ -15,13 +15,14 @@ struct Params {
     return vec4f(p * 2. - 1., 0., 1.);
 }
 fn height_profile(t: f32) -> f32 {
-    return pow(max(t*(4.-t*(6.-t*(4.-t))),0.),0.25);
+    return sqrt(sqrt(max(t*(4.-t*(6.-t*(4.-t))),0.)));
 }
 fn rim_shift(t: f32, bevel: f32) -> f32 {
     let x = max(t,0.001);
     let slope = (height_profile(min(x+0.001,1.))-height_profile(x))*550.;
-    let inc = atan(slope);
-    return bevel*0.55*tan(inc-asin(sin(inc)/1.5));
+    // Tangente de la diferencia con índice de refracción 1.5.
+    let refracted = slope * inverseSqrt(2.25 + 1.25*slope*slope);
+    return bevel*0.55*(slope-refracted)/(1.+slope*refracted);
 }
 fn sample_scene(pos: vec2f) -> vec4f {
     let d = pos-params.frame.xy;

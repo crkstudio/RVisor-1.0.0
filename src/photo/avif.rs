@@ -193,11 +193,11 @@ impl Decoder for Avif {
             .as_ref()
             .map(|a| Frame::read(a))
             .transpose()?;
-        Decoded::single(
-            rgba(&color, alpha.as_ref(), items.premultiplied_alpha)?,
-            max,
-            o,
-        )
+        let premul = items.premultiplied_alpha;
+        drop(items);
+        let image = rgba(&color, alpha.as_ref(), premul)?;
+        drop((color, alpha));
+        Decoded::single(image, max, o)
     }
 }
 #[test]

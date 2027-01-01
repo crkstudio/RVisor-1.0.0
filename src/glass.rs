@@ -248,13 +248,30 @@ impl Glass {
         rotation: u32,
         flip: bool,
     ) {
+        let angle = rotation as f32 * std::f32::consts::FRAC_PI_2;
+        let scale = ui.ctx().pixels_per_point();
+        let pointer = ui.input(|i| i.pointer.hover_pos());
+        if let Some(layer) = &mut self.layer
+            && layer.view.texture() == texture
+        {
+            layer.frame = frame;
+            layer.angle = angle;
+            layer.flip = flip;
+            layer.scale = scale;
+            layer.bright = self.bright;
+            layer.pointer = pointer;
+            layer.next = 0;
+            return;
+        }
         let pipeline = self
             .pipeline
             .get_or_insert_with(|| pipeline(&gpu.device, gpu.target_format));
-        let angle = rotation as f32 * std::f32::consts::FRAC_PI_2;
         self.layer = Some(Layer {
             pipeline: pipeline.clone(),
             device: gpu.device.clone(),
+            queue: gpu.queue.clone(),
+            slots: Vec::new(),
+            next: 0,
             view: texture.create_view(&Default::default()),
             sampler: self
                 .sampler
@@ -269,14 +286,17 @@ impl Glass {
             frame,
             angle,
             flip,
-            scale: ui.ctx().pixels_per_point(),
+            scale,
             bright: self.bright,
-            pointer: ui.input(|i| i.pointer.hover_pos()),
+            pointer,
         });
     }
 }
 pub struct Layer {
     device: wgpu::Device,
+    queue: wgpu::Queue,
+    slots: Vec<Slot>,
+    next: usize,
     pipeline: wgpu::RenderPipeline,
     view: wgpu::TextureView,
     sampler: wgpu::Sampler,
@@ -287,8 +307,13 @@ pub struct Layer {
     bright: bool,
     pointer: Option<Pos2>,
 }
+struct Slot {
+    uniform: wgpu::Buffer,
+    group: wgpu::BindGroup,
+    params: [f32; 16],
+}
 impl Layer {
-    pub fn shape(&self, r: Rect, radius: f32, opacity: f32) -> egui::Shape {
+    pub fn shape(&mut self, r: Rect, radius: f32, opacity: f32) -> egui::Shape {
         let c = r.center();
         let light = (egui::vec2(-0.65, -0.8)
             + self
@@ -314,12 +339,25 @@ impl Layer {
             if self.flip { -f.width() } else { f.width() },
             f.height(),
         ];
+        // Cada panel del mismo pase necesita sus propios parámetros hasta el dibujo.
+        if self.next == self.slots.len() {
+            self.slots.push(self.slot(params));
+        }
+        let slot = &mut self.slots[self.next];
+        self.next += 1;
+        if slot.params != params {
+            self.queue.write_buffer(&slot.uniform, 0, bytemuck::cast_slice(&params));
+            slot.params = params;
+        }
+        egui_wgpu::Callback::new_paint_callback(r, Panel(self.pipeline.clone(), slot.group.clone())).into()
+    }
+    fn slot(&self, params: [f32; 16]) -> Slot {
         let uniform = self
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("HyperGlass"),
                 contents: bytemuck::cast_slice(&params),
-                usage: wgpu::BufferUsages::UNIFORM,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             });
         let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("HyperGlass"),
@@ -339,7 +377,7 @@ impl Layer {
                 },
             ],
         });
-        egui_wgpu::Callback::new_paint_callback(r, Panel(self.pipeline.clone(), group)).into()
+        Slot { uniform, group, params }
     }
 }
 struct Panel(wgpu::RenderPipeline, wgpu::BindGroup);

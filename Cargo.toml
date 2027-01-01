@@ -1,6 +1,6 @@
 [package]
 name = "visor"
-version = "1.15.1"
+version = "1.16.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/crkstudio/RVisor-1.0.0"
@@ -13,7 +13,8 @@ serde_json = "1"
 tempfile = "3"
 bytemuck = "1"
 wgpu = { version = "30", default-features = false, features = ["std", "dx12", "vulkan", "wgsl"] }
-resvg = "0.47"
+resvg = "0.48"
+vello_svg = { version = "0.12", features = ["wgpu"] }
 anyhow = "1.0.105"
 eframe = { version = "0.38.1", default-features = false, features = ["wgpu_no_default_features","default_fonts","clipboard","links"] }
 libmpv2 = "7.0.1"

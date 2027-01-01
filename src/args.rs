@@ -61,7 +61,8 @@ pub const IMAGES: &[&str] = &[
 ];
 pub const VIDEOS: &[&str] = &["mp4", "mkv", "webm", "mov", "avi"];
 pub fn video(p: &Path) -> bool {
-    VIDEOS.contains(&extension(p).as_str())
+    p.extension().and_then(|x| x.to_str())
+        .is_some_and(|ext| VIDEOS.iter().any(|v| ext.eq_ignore_ascii_case(v)))
 }
 pub fn extension(p: &Path) -> String {
     p.extension()
@@ -113,32 +114,43 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<(bool, Option<Pat
     }
     Ok((bench, file))
 }
-fn natural(a: &str, b: &str) -> std::cmp::Ordering {
-    let w = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<_>>();
-    unsafe { StrCmpLogicalW(w(a).as_ptr(), w(b).as_ptr()).cmp(&0) }
+fn sort_key(path: &Path) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    path.file_name().unwrap_or_default().encode_wide().chain([0]).collect()
 }
-pub fn scan(path: &Path) -> Result<Vec<PathBuf>> {
+pub fn scan(path: &Path) -> Result<(Vec<PathBuf>, Option<usize>)> {
     let mut paths = Vec::new();
     for entry in std::fs::read_dir(path.parent().unwrap_or(path))?.flatten() {
+        if !entry.file_type().is_ok_and(|f| f.is_file()) {
+            continue;
+        }
         let p = entry.path();
-        if validate(&p).is_ok() && entry.file_type().is_ok_and(|f| f.is_file()) {
-            paths.push(p);
+        if validate(&p).is_ok() {
+            paths.push((sort_key(&p), p));
         }
     }
-    paths.sort_by(|a, b| {
-        natural(
-            &a.file_name().unwrap_or_default().to_string_lossy(),
-            &b.file_name().unwrap_or_default().to_string_lossy(),
-        )
+    // StrCmpLogicalW recibe nombres terminados en cero, preparados una vez por archivo.
+    paths.sort_by(|(a, _), (b, _)| unsafe {
+        StrCmpLogicalW(a.as_ptr(), b.as_ptr()).cmp(&0)
     });
-    Ok(paths)
+    let files: Vec<_> = paths.into_iter().map(|(_, p)| p).collect();
+    let index = files.iter().position(|p| p == path);
+    Ok((files, index))
 }
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn orden() {
-        assert!(natural("Ñ2.jpg", "Ñ10.jpg").is_lt());
+    fn orden() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let paths = ["Ñ2.jpg", "Ñ10.jpg"].map(|name| dir.path().join(name));
+        for p in &paths {
+            std::fs::File::create(p)?;
+        }
+        let (files, index) = scan(&paths[1])?;
+        assert_eq!(files, paths);
+        assert_eq!(index, Some(1));
+        Ok(())
     }
     #[test]
     fn argumentos() -> Result<()> {

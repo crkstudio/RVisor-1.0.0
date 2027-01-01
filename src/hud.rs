@@ -1,6 +1,6 @@
 use super::*;
 use egui::{Color32 as Color, FontId, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 pub const COLORS: [Color; 7] = [
     Color::from_rgb(234, 88, 12),
@@ -11,6 +11,7 @@ pub const COLORS: [Color; 7] = [
     Color::from_rgb(199, 235, 133),
     Color::WHITE,
 ];
+type History = Vec<(PathBuf, String, Vec<u8>)>;
 pub struct Hud {
     last: Instant,
     pub hidden: bool,
@@ -21,7 +22,9 @@ pub struct Hud {
     speed: usize,
     repeat: bool,
     favorites: Vec<PathBuf>,
-    history: Vec<(PathBuf, String, Vec<u8>)>,
+    history: Arc<History>,
+    history_due: Option<Instant>,
+    writer: Option<thread::JoinHandle<()>>,
     previews: Vec<Option<egui::TextureHandle>>,
     toast: Option<(Instant, String)>,
     pub tint: usize,
@@ -48,10 +51,12 @@ impl Hud {
                 .ok()
                 .and_then(|s| serde_json::from_slice(&s).ok())
                 .unwrap_or_default(),
-            history: std::fs::read(local().join("recent.json"))
+            history: Arc::new(std::fs::read(local().join("recent.json"))
                 .ok()
                 .and_then(|s| serde_json::from_slice(&s).ok())
-                .unwrap_or_default(),
+                .unwrap_or_default()),
+            history_due: None,
+            writer: None,
             previews: vec![],
             toast: None,
         }
@@ -323,9 +328,11 @@ pub fn thumbnail(im: &egui::ColorImage) -> Vec<u8> {
     out
 }
 pub fn copy_image(path: &std::path::Path, bus: &Bus) {
-    match photo::load(path, [16384, 16384], |_| false) {
-        Ok(d) if !d.frames.is_empty() => {
-            bus.1.copy_image((*d.frames[0].0).clone());
+    match photo::load(path, [16384, 16384], 1, |_| false) {
+        Ok(mut d) if !d.frames.is_empty() => {
+            let (first, _) = d.frames.swap_remove(0);
+            drop(d);
+            bus.1.copy_image(Arc::unwrap_or_clone(first));
             bus.send(Event::Notice("Imagen copiada".into()));
         }
         _ => bus.send(Event::Notice("No se pudo copiar la imagen".into())),
@@ -352,7 +359,7 @@ impl Hud {
         self.toast = Some((Instant::now(), s));
     }
     pub fn set_thumbnail(&mut self, data: Vec<u8>) {
-        if let Some(item) = self.history.first_mut() {
+        if let Some(item) = Arc::make_mut(&mut self.history).first_mut() {
             item.2 = data;
             self.save_history();
         }
@@ -369,8 +376,32 @@ impl Hud {
     }
     fn save_history(&mut self) {
         self.previews.clear();
-        if let Ok(json) = serde_json::to_vec(&self.history) {
-            let _ = std::fs::write(local().join("recent.json"), json);
+        self.history_due = Some(Instant::now() + Duration::from_millis(250));
+    }
+    pub fn flush_history(&mut self, ctx: Option<&egui::Context>) {
+        if let Some(ctx) = ctx {
+            let Some(due) = self.history_due else { return };
+            let wait = due.saturating_duration_since(Instant::now());
+            if !wait.is_zero() || self.writer.as_ref().is_some_and(|w| !w.is_finished()) {
+                ctx.request_repaint_after(wait.max(Duration::from_millis(50)));
+                return;
+            }
+        }
+        if let Some(writer) = self.writer.take() {
+            let _ = writer.join();
+        }
+        if self.history_due.take().is_some() {
+            let history = self.history.clone();
+            let write = move || {
+                if let Ok(json) = serde_json::to_vec(&*history) {
+                    let _ = std::fs::write(local().join("recent.json"), json);
+                }
+            };
+            if ctx.is_some() {
+                self.writer = Some(thread::spawn(write));
+            } else {
+                write();
+            }
         }
     }
 }
@@ -412,11 +443,10 @@ impl App {
         } else {
             args::extension(&path).to_uppercase()
         };
-        self.hud.history.retain(|e| e.0 != path);
-        self.hud
-            .history
-            .insert(0, (path, format!("{w} × {h} · {kind}"), thumb));
-        self.hud.history.truncate(6);
+        let history = Arc::make_mut(&mut self.hud.history);
+        history.retain(|e| e.0 != path);
+        history.insert(0, (path, format!("{w} × {h} · {kind}"), thumb));
+        history.truncate(6);
         self.hud.save_history();
     }
     pub fn home(&mut self) {
@@ -425,16 +455,17 @@ impl App {
             self.video.open(None, self.request);
         }
         self.loader.clear(self.request);
-        self.vector = None;
+        self.svg = None;
         self.meta = Default::default();
         self.glass.reset();
         self.scan_pending = false;
         self.path = None;
         self.is_video = false;
-        self.tex = None;
+        self.animation = None;
         self.base = None;
         self.detail = None;
-        self.folder.clear();
+        self.folder = Vec::new();
+        self.index = None;
         self.error.clear();
         self.hud.reset();
         self.bus.1.send_viewport_cmd(Cmd::Title("RVisor".into()));
@@ -446,8 +477,8 @@ impl App {
         self.settings.error.clear();
         let _ = self.log.send("inicio?".into());
     }
-    fn surface(&self, ui: &Ui, r: Rect, radius: f32, col: Color, opacity: f32) {
-        if let Some(layer) = &self.glass.layer {
+    fn surface(&mut self, ui: &Ui, r: Rect, radius: f32, col: Color, opacity: f32) {
+        if let Some(layer) = &mut self.glass.layer {
             ui.painter().add(layer.shape(r, radius, opacity));
         } else {
             ui.painter().rect_filled(r, radius, col);
@@ -1070,10 +1101,7 @@ impl App {
                 ui.ctx().send_viewport_cmd(Cmd::Fullscreen(self.full));
             }
             if self.settings.options.arrows && !self.hud.info {
-                let idx = self
-                    .folder
-                    .iter()
-                    .position(|f| Some(f) == self.path.as_ref());
+                let idx = self.index;
                 for (dir, cx, ic, tip) in [
                     (
                         -1isize,
@@ -1129,13 +1157,9 @@ impl App {
                     ink,
                 );
                 mono(ui, b.min + vec2(16., 78.), A::LEFT_CENTER, &dims, muted);
-                let pos = self
-                    .folder
-                    .iter()
-                    .position(|f| Some(f) == self.path.as_ref())
-                    .map_or(String::new(), |i| {
-                        format!("{} / {}", i + 1, self.folder.len())
-                    });
+                let pos = self.index.map_or(String::new(), |i| {
+                    format!("{} / {}", i + 1, self.folder.len())
+                });
                 let kind = args::extension(self.path.as_ref().unwrap()).to_uppercase();
                 mono(
                     ui,
@@ -1181,7 +1205,7 @@ impl App {
         });
         let y = r.bottom() - if hints { 74. } else { 41. };
         let b = box_at(r.center().x, y, width, 60.);
-        if let Some(layer) = &self.glass.layer {
+        if let Some(layer) = &mut self.glass.layer {
             p.add(layer.shape(b, 16., alpha));
         } else {
             self.floating(ui, b, t.surface());
@@ -1612,7 +1636,7 @@ impl App {
                     if self.hud.favorites.contains(&path) {
                         self.hud.favorite(&path);
                     }
-                    self.hud.history.retain(|e| e.0 != path);
+                    Arc::make_mut(&mut self.hud.history).retain(|e| e.0 != path);
                     self.hud.save_history();
                     self.home();
                 } else {

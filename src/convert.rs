@@ -138,8 +138,12 @@ fn batch(
     progress: impl Fn(usize),
 ) -> Outcome {
     let mut saved = 0;
+    let mut last = Instant::now();
     for (i, source) in sources.iter().enumerate() {
-        progress(i + 1);
+        if i == 0 || i + 1 == sources.len() || last.elapsed().as_millis() >= 100 {
+            progress(i + 1);
+            last = Instant::now();
+        }
         let mut n = 1;
         let mut path = dir.join(copy_name(source, ext, n));
         while path.exists() {
@@ -158,13 +162,16 @@ fn batch(
 fn export(source: &Path, path: &Path, quality: u8, scale: u32) -> Result<()> {
     let format = ImageFormat::from_path(path)?;
     let ext = args::extension(path);
-    let photo = photo::load(source, [65536; 2], |_| true)?;
+    // Dos cuadros bastan para rechazar una animación en un formato estático.
+    let limit = if format == ImageFormat::Gif { usize::MAX } else { 2 };
+    let photo = photo::load(source, [65536; 2], limit, |_| true)?;
     ensure!(!photo.meta.preview, "No se pudo revelar el RAW completo");
     ensure!(!photo.frames.is_empty(), "Sin imagen");
     ensure!(
         photo.frames.len() == 1 || format == ImageFormat::Gif,
         "Elegí GIF para conservar la animación"
     );
+    drop(photo.meta);
     let parent = path.parent().context("Carpeta inválida")?;
     let temp =
         tempfile::NamedTempFile::new_in(parent).context("No se puede escribir en esta carpeta")?;
@@ -184,6 +191,27 @@ fn export(source: &Path, path: &Path, quality: u8, scale: u32) -> Result<()> {
                 image::Delay::from_saturating_duration(delay),
             ))?;
         }
+    } else if scale == 100
+        && matches!(ext.as_str(), "png" | "webp" | "bmp" | "tiff" | "qoi" | "tga" | "pam")
+    {
+        let (frame, _) = photo.frames.into_iter().next().context("Sin imagen")?;
+        let mut frame = std::sync::Arc::unwrap_or_clone(frame);
+        let [w, h] = frame.resolution();
+        // Despremultiplicar sobre el mismo búfer que consume el codificador.
+        for pixel in frame.pixels_mut() {
+            if pixel.a() != 255 {
+                let rgba = pixel.to_srgba_unmultiplied();
+                *bytemuck::cast_mut::<_, [u8; 4]>(pixel) = rgba;
+            }
+        }
+        image::write_buffer_with_format(
+            &mut writer,
+            bytemuck::cast_slice(frame.pixels()),
+            w as u32,
+            h as u32,
+            image::ColorType::Rgba8,
+            format,
+        )?;
     } else {
         let (frame, _) = photo.frames.into_iter().next().context("Sin imagen")?;
         let white = matches!(ext.as_str(), "jpg" | "hdr" | "pbm" | "ppm" | "pgm");
@@ -260,7 +288,7 @@ mod tests {
             let target = d.join(format!("b.{ext}"));
             export(&src, &target, 92, 50).with_context(|| format!("Escribir {ext}"))?;
             let result =
-                photo::load(&target, [100; 2], |_| true).with_context(|| format!("Abrir {ext}"))?;
+                photo::load(&target, [100; 2], usize::MAX, |_| true).with_context(|| format!("Abrir {ext}"))?;
             assert_eq!(result.meta.size, [40, 20], "{ext}");
             if matches!(*ext, "JPG" | "PBM" | "PGM" | "PPM") {
                 assert_eq!(result.frames[0].0.pixels()[0].to_array(), [255; 4], "{ext}");
@@ -289,7 +317,8 @@ mod tests {
         }
         let target = dir.path().join("copia.gif");
         export(&src, &target, 92, 50)?;
-        let decoded = photo::load(&target, [100; 2], |_| true)?;
+        let decoded = photo::load(&target, [100; 2], usize::MAX, |_| true)?;
+        assert_eq!(photo::load(&target, [100; 2], 1, |_| false)?.frames.len(), 1);
         assert_eq!(decoded.meta.size, [6, 4]);
         assert_eq!(decoded.frames.len(), 2);
         assert_eq!(decoded.frames[1].1.as_millis(), 90);
