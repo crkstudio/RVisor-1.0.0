@@ -11,9 +11,9 @@
 Open a photo, browse the folder with the arrow keys, and play videos in the same window.<br>
 Convert images while keeping the originals intact.
 
-**[Download installer](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.14.1/Visor-1.14.1-x64.exe)** · **[Download portable ZIP](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.14.1/Visor-1.14.1-portatil-x64.zip)**
+**[Download installer](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.15.0/Visor-1.15.0-x64.exe)** · **[Download portable ZIP](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.15.0/Visor-1.15.0-portatil-x64.zip)**
 
-[Version 1.14.1](https://github.com/crkstudio/RVisor-1.0.0/releases/tag/v1.14.1) · [Latest release](https://github.com/crkstudio/RVisor-1.0.0/releases/latest) · [SHA-256 checksums](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.14.1/SHA256-1.14.1.txt) · [GPL-3.0-or-later](LICENSE)
+[Version 1.15.0](https://github.com/crkstudio/RVisor-1.0.0/releases/tag/v1.15.0) · [Latest release](https://github.com/crkstudio/RVisor-1.0.0/releases/latest) · [SHA-256 checksums](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.15.0/SHA256-1.15.0.txt) · [GPL-3.0-or-later](LICENSE)
 
 </div>
 
@@ -33,7 +33,7 @@ Convert images while keeping the originals intact.
 
 ## Installation and usage
 
-Run `Visor-1.14.1-x64.exe` to install RVisor for your account in `%LOCALAPPDATA%\Programs\VisorRust` and add a Start menu shortcut. To associate file types with Visor, open **Settings → Apps → Default apps** in Windows. The installer leaves `UserChoice` values unchanged. You can uninstall Visor from **Installed apps**.
+Run `Visor-1.15.0-x64.exe` to install RVisor for your account in `%LOCALAPPDATA%\Programs\VisorRust` and add a Start menu shortcut. To associate file types with Visor, open **Settings → Apps → Default apps** in Windows. The installer leaves `UserChoice` values unchanged. You can uninstall Visor from **Installed apps**.
 
 For the portable edition, extract the entire ZIP into a folder and run `visor.exe`. Keep all three DLLs next to the executable. Open a photo or video with **Ctrl + O**, drag it into the window, or run `visor.exe "C:\Photos\vacation 1.jpg"`. Opening another file reuses the same window in your session. Both editions share the volume setting and log. Uninstalling preserves your preferences.
 

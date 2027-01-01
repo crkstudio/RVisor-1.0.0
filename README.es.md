@@ -11,9 +11,9 @@
 Abrí una foto, recorré la carpeta con las flechas y reproducí videos en la misma ventana.<br>
 Convertí imágenes sin tocar los originales.
 
-**[Descargar instalador](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.14.1/Visor-1.14.1-x64.exe)** · **[Descargar ZIP portátil](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.14.1/Visor-1.14.1-portatil-x64.zip)**
+**[Descargar instalador](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.15.0/Visor-1.15.0-x64.exe)** · **[Descargar ZIP portátil](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.15.0/Visor-1.15.0-portatil-x64.zip)**
 
-[Versión 1.14.1](https://github.com/crkstudio/RVisor-1.0.0/releases/tag/v1.14.1) · [Última versión](https://github.com/crkstudio/RVisor-1.0.0/releases/latest) · [Sumas SHA-256](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.14.1/SHA256-1.14.1.txt) · [GPL-3.0-or-later](LICENSE)
+[Versión 1.15.0](https://github.com/crkstudio/RVisor-1.0.0/releases/tag/v1.15.0) · [Última versión](https://github.com/crkstudio/RVisor-1.0.0/releases/latest) · [Sumas SHA-256](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.15.0/SHA256-1.15.0.txt) · [GPL-3.0-or-later](LICENSE)
 
 </div>
 
@@ -33,7 +33,7 @@ Convertí imágenes sin tocar los originales.
 
 ## Instalación y uso
 
-Ejecutá Visor-1.14.1-x64.exe. Se instala para tu usuario en %LOCALAPPDATA%\Programs\VisorRust y crea un acceso en Inicio. Al terminar podés abrir Configuración → Aplicaciones → Aplicaciones predeterminadas y elegir Visor para las extensiones que quieras. El instalador no establece valores UserChoice. Podés desinstalar desde Aplicaciones instaladas.
+Ejecutá Visor-1.15.0-x64.exe. Se instala para tu usuario en %LOCALAPPDATA%\Programs\VisorRust y crea un acceso en Inicio. Al terminar podés abrir Configuración → Aplicaciones → Aplicaciones predeterminadas y elegir Visor para las extensiones que quieras. El instalador no establece valores UserChoice. Podés desinstalar desde Aplicaciones instaladas.
 
 La edición portátil se usa extrayendo todo el ZIP a una carpeta y ejecutando visor.exe. Mantené las tres DLL al lado del ejecutable. Abrí una foto o video con Ctrl+O, arrastralo a la ventana o ejecutá visor.exe "C:\Fotos\vacaciones 1.jpg". Una segunda apertura reutiliza la ventana de la sesión. Ambas ediciones comparten volumen y registro. La desinstalación conserva las preferencias personales.
 
