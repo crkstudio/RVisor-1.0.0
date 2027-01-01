@@ -119,7 +119,6 @@ impl Initial {
         let bounds = unsafe { [GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)] }
             .map(|n| n.clamp(1, 32768) as u32);
         let (tx, frames) = mpsc::channel();
-        let paint = (!args::video(&path)).then(crate::first_paint::register);
         thread::Builder::new()
             .name("primera-foto".into())
             .spawn(move || {
@@ -131,14 +130,6 @@ impl Initial {
                 let result = photo::load(&path, bounds, |preview| {
                     tx.send(FirstFrame::Preview(preview)).is_ok()
                 });
-                if let Some(paint) = paint
-                    && let Ok(photo) = &result
-                    && photo.frames.len() == 1
-                    && let Some((image, _)) = photo.frames.first()
-                    && image.pixels().iter().all(|p| p.a() == 255)
-                {
-                    let _ = paint.send(image.clone());
-                }
                 let _ = tx.send(FirstFrame::Image(result, stamp));
             })
             .ok()?;

@@ -10,6 +10,7 @@ use std::{
 use windows_sys::Win32::{
     Foundation::*,
     Graphics::Gdi::*,
+    Storage::Xps::{PW_CLIENTONLY, PrintWindow},
     System::{ProcessStatus::*, Threading::OpenMutexW},
     UI::{HiDpi::*, WindowsAndMessaging::*},
 };
@@ -100,7 +101,15 @@ impl Window {
         let (w, h) = self.size();
         unsafe {
             let dc = GetDC(self.h);
-            let c = GetPixel(dc, (x * w as f32) as i32, (y * h as f32) as i32);
+            // La superficie de wgpu se compone en DWM. Pedir también el contenido acelerado.
+            let mem = CreateCompatibleDC(dc);
+            let bitmap = CreateCompatibleBitmap(dc, w, h);
+            let old = SelectObject(mem, bitmap);
+            PrintWindow(self.h, mem, PW_CLIENTONLY | 2);
+            let c = GetPixel(mem, (x * w as f32) as i32, (y * h as f32) as i32);
+            SelectObject(mem, old);
+            DeleteObject(bitmap);
+            DeleteDC(mem);
             ReleaseDC(self.h, dc);
             [c as u8, (c >> 8) as u8, (c >> 16) as u8]
         }
@@ -151,7 +160,7 @@ impl Window {
             let mem = CreateCompatibleDC(dc);
             let bmp = CreateCompatibleBitmap(dc, w, h);
             let old = SelectObject(mem, bmp);
-            let ok = BitBlt(mem, 0, 0, w, h, dc, 0, 0, SRCCOPY);
+            let ok = PrintWindow(self.h, mem, PW_CLIENTONLY | 2);
             SelectObject(mem, old);
             let mut info = BITMAPINFO::default();
             info.bmiHeader = BITMAPINFOHEADER {
@@ -416,7 +425,8 @@ pub fn run(args: &[String]) -> Result<()> {
     };
     let exe = &exes[0];
     let video = Path::new("vendor/videos/test.mp4");
-    let green = [18, 223, 175];
+    // Color de la zona de prueba en el fotograma HD decodificado por mpv.
+    let green = [0, 200, 175];
     match mode {
         "apertura" | "frio" | "memoria" => measure(mode, &exes, profile)?,
         "nuevos" => {
@@ -475,6 +485,13 @@ pub fn run(args: &[String]) -> Result<()> {
                     w.key(32);
                     pause(300);
                     w.shot("pausa")?;
+                    w.key(82);
+                    w.at(Instant::now(), 0.5, 0.36, green)?;
+                    for _ in 0..3 {
+                        w.key(82);
+                        pause(100);
+                    }
+                    w.at(Instant::now(), 0.38, 0.5, green)?;
                     pause(2300);
                     w.shot("oculto")?;
                     w.key(32);

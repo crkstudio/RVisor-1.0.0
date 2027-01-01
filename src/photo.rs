@@ -216,6 +216,59 @@ impl Decoder for Png {
     }
 }
 use image::ImageFormat as F;
+struct Svg;
+impl Decoder for Svg {
+    fn name(&self) -> &'static str {
+        "SVG"
+    }
+    fn accepts(&self, data: &[u8]) -> bool {
+        data.strip_prefix(b"\xef\xbb\xbf")
+            .unwrap_or(data)
+            .trim_ascii_start()
+            .starts_with(b"<")
+    }
+    fn decode(&self, data: &[u8], max: [u32; 2], _: Orientation) -> Result<Decoded> {
+        use resvg::{tiny_skia, usvg};
+        static FONTS: std::sync::LazyLock<Arc<usvg::fontdb::Database>> =
+            std::sync::LazyLock::new(|| {
+                let mut db = usvg::fontdb::Database::new();
+                db.load_system_fonts();
+                Arc::new(db)
+            });
+        let mut opts = usvg::Options {
+            fontdb: FONTS.clone(),
+            ..Default::default()
+        };
+        // Sólo se admiten imágenes incorporadas, nunca rutas del disco ni de red.
+        opts.image_href_resolver.resolve_string = Box::new(|_, _| None);
+        let tree = usvg::Tree::from_str(std::str::from_utf8(data)?, &opts)?;
+        let size = tree.size();
+        let original = [size.width(), size.height()].map(|v| v.ceil() as u32);
+        check(original[0], original[1])?;
+        let scale = (max[0] as f32 / size.width())
+            .min(max[1] as f32 / size.height())
+            .min(1.);
+        let [w, h] = [size.width(), size.height()].map(|v| (v * scale).ceil() as u32);
+        let mut pixmap =
+            tiny_skia::Pixmap::new(w.min(max[0]), h.min(max[1])).context("Tamaño SVG inválido")?;
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::from_scale(scale, scale),
+            &mut pixmap.as_mut(),
+        );
+        let image = ColorImage::from_rgba_premultiplied(
+            [pixmap.width() as usize, pixmap.height() as usize],
+            pixmap.data(),
+        );
+        Ok(Decoded {
+            frames: vec![(Arc::new(image), Duration::ZERO)],
+            meta: Meta {
+                size: original,
+                ..Default::default()
+            },
+        })
+    }
+}
 struct Common(F);
 impl Decoder for Common {
     fn name(&self) -> &'static str {
@@ -223,6 +276,14 @@ impl Decoder for Common {
             F::Gif => "GIF",
             F::WebP => "WebP",
             F::Tiff => "TIFF",
+            F::Ico => "ICO",
+            F::Qoi => "QOI",
+            F::Farbfeld => "Farbfeld",
+            F::OpenExr => "EXR",
+            F::Hdr => "HDR",
+            F::Dds => "DDS",
+            F::Pnm => "PNM",
+            F::Tga => "TGA",
             _ => "BMP",
         }
     }
@@ -292,6 +353,14 @@ static DECODERS: &[&dyn Decoder] = &[
     #[cfg(feature = "raw")]
     &raw::Raw,
     &Common(F::Tiff),
+    &Svg,
+    &Common(F::Ico),
+    &Common(F::Qoi),
+    &Common(F::Farbfeld),
+    &Common(F::OpenExr),
+    &Common(F::Hdr),
+    &Common(F::Dds),
+    &Common(F::Pnm),
 ];
 fn decode(data: &[u8], max: [u32; 2]) -> Result<Decoded> {
     let decoder = DECODERS
@@ -342,7 +411,17 @@ pub fn load(path: &Path, max: [u32; 2], early: impl Fn(Decoded) -> bool) -> Resu
         ensure!(len <= 256 * MIB as u64, "Archivo demasiado grande");
         let mut data = Vec::with_capacity(len as usize);
         file.take(len).read_to_end(&mut data)?;
-        let out = decode(&data, max).context("Foto dañada o fuera de los límites")?;
+        // TGA carece de una firma obligatoria.
+        let out = if crate::args::extension(path) == "tga"
+            && !DECODERS.iter().any(|d| d.accepts(&data))
+        {
+            let mut out = Common(F::Tga).decode(&data, max, Orientation::NoTransforms)?;
+            out.meta.format = "TGA";
+            Ok(out)
+        } else {
+            decode(&data, max)
+        }
+        .context("Foto dañada o fuera de los límites")?;
         if out.meta.preview && early(out.clone()) {
             #[cfg(feature = "raw")]
             if let Ok(Ok(mut full)) = std::panic::catch_unwind(|| raw::finish(&data, max)) {
@@ -359,6 +438,25 @@ pub fn load(path: &Path, max: [u32; 2], early: impl Fn(Decoded) -> bool) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn svg_transparente() -> Result<()> {
+        let svg=br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40"><rect width="40" height="40" fill="red" opacity=".5"/></svg>"#;
+        let photo = decode(svg, [40, 40])?;
+        assert_eq!(photo.meta.format, "SVG");
+        assert_eq!(photo.meta.size, [80, 40]);
+        let im = &photo.frames[0].0;
+        assert_eq!(im.resolution(), [40, 20]);
+        assert_eq!(im.pixels()[5].to_array(), [128, 0, 0, 128]);
+        assert_eq!(im.pixels()[25].a(), 0);
+        assert!(
+            decode(
+                br#"<svg xmlns="http://www.w3.org/2000/svg" width="80000" height="1"/>"#,
+                [40, 40]
+            )
+            .is_err()
+        );
+        Ok(())
+    }
     #[test]
     fn promedio_rgb() {
         let im = image::RgbImage::from_fn(4, 2, |x, y| {

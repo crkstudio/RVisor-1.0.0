@@ -326,7 +326,6 @@ fn package(sign: bool) -> Result<()> {
         "DECODIFICADORES.md",
         "src",
         "examples",
-        "deps",
         "marca",
         "fonts",
         "build.rs",

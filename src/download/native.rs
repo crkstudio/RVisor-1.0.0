@@ -65,7 +65,7 @@ fn client(site: usize) -> Result<Client> {
 fn page(client: &Client, site: usize, url: &str) -> Result<(Url, String)> {
     let url = Url::parse(url)?;
     ensure!(allowed(site, &url), "Enlace no válido.");
-    read_page(client, url, SITES[site].0)
+    read_page(client, url, SITES[site])
 }
 fn read_page(client: &Client, url: Url, label: &str) -> Result<(Url, String)> {
     let response = client
@@ -325,7 +325,7 @@ fn resolve(client: &Client, site: usize, id: &str, url: &str) -> Result<Vec<Stri
     ensure!(
         !links.is_empty(),
         "{} no ofreció un MP4 público. Puede requerir iniciar sesión o no contener video.",
-        SITES[site].0
+        SITES[site]
     );
     Ok(links)
 }
@@ -446,7 +446,7 @@ pub(super) fn download(url: &str, bus: &Bus) -> Result<Option<PathBuf>> {
         return Ok(None);
     };
     let notify = |text: String| bus.send(Event::DownloadProgress(text));
-    notify(format!("Consultando {}…", SITES[site].0));
+    notify(format!("Consultando {}…", SITES[site]));
     let client = client(site)?;
 
     let stamp = SystemTime::now()
@@ -502,7 +502,7 @@ fn transfer_mp4(
     }
     bail!(
         "{} no permitió descargar el video. Probá con un enlace reciente.",
-        SITES[site].0
+        SITES[site]
     )
 }
 
@@ -611,11 +611,7 @@ fn public_posts() {
                             .map_err(|e| e.without_url());
                         println!("{id} HEAD {status:?}");
                     }
-                    println!(
-                        "{} {id}: {:?}",
-                        SITES[site].0,
-                        result.as_ref().map(Vec::len)
-                    );
+                    println!("{} {id}: {:?}", SITES[site], result.as_ref().map(Vec::len));
                     result.is_ok()
                 })
             })

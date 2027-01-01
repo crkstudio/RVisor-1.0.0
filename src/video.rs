@@ -9,17 +9,15 @@ pub enum Action {
     Seek(f64, bool),
     Volume(i32),
     Mute,
-    Rotate,
     Speed(f64),
     Repeat(bool),
     Flip(bool),
     Capture(PathBuf, bool),
-    View(f64, f64, f64, bool),
     Quit,
 }
 #[derive(Default, Clone, PartialEq)]
 pub struct State {
-    pub margins: [u32; 6],
+    pub rotation: u32,
     pub fps: f64,
     pub display: [u32; 2],
     pub size: [u32; 2],
@@ -30,7 +28,8 @@ pub struct State {
     pub mute: bool,
 }
 pub struct Player {
-    loader: render::Loader,
+    gpu: eframe::egui_wgpu::RenderState,
+    render: Option<render::Render>,
     bus: Bus,
     rx: Option<Receiver<Action>>,
     starting: bool,
@@ -38,8 +37,8 @@ pub struct Player {
     worker: Option<thread::JoinHandle<()>>,
     pub state: State,
 
+    request: u64,
     thumb: Option<u64>,
-    fit: f32,
     zoom: f32,
     pan: Vec2,
     actual: bool,
@@ -57,7 +56,6 @@ fn run(m: Arc<Mpv>, bus: Bus, rx: Receiver<Action>) {
     let mut id = 0;
     let mut active = false;
     let mut first = false;
-    let mut rotation = 0i64;
     let mut last = Instant::now();
     let mut prev = State::default();
     loop {
@@ -74,7 +72,6 @@ fn run(m: Arc<Mpv>, bus: Bus, rx: Receiver<Action>) {
             Some(Action::Quit) => break,
             Some(Action::Load(path, n)) => {
                 id = n;
-                rotation = 0;
                 let _ = m.set_property("speed", 1.0f64);
                 let _ = m.set_property("loop-file", "no");
                 let _ = m.set_property("vf", "");
@@ -82,7 +79,6 @@ fn run(m: Arc<Mpv>, bus: Bus, rx: Receiver<Action>) {
                 first = active;
                 prev = State::default();
                 if let Some(p) = path {
-                    let _ = m.set_property("video-rotate", 0i64);
                     let _ = m.set_property("pause", "no");
                     if m.command("loadfile", &[&p.to_string_lossy(), "replace"])
                         .is_err()
@@ -131,12 +127,6 @@ fn run(m: Arc<Mpv>, bus: Bus, rx: Receiver<Action>) {
             Some(Action::Mute) => {
                 let _ = m.command("cycle", &["mute"]);
             }
-            Some(Action::View(z, x, y, actual)) => {
-                let _ = m.set_property("video-unscaled", if actual { "yes" } else { "no" });
-                let _ = m.set_property("video-zoom", z);
-                let _ = m.set_property("video-pan-x", x);
-                let _ = m.set_property("video-pan-y", y);
-            }
             Some(Action::Speed(v)) => {
                 let _ = m.set_property("speed", v);
             }
@@ -156,10 +146,6 @@ fn run(m: Arc<Mpv>, bus: Bus, rx: Receiver<Action>) {
                 } else {
                     bus.send(Event::Notice("Fotograma guardado".into()));
                 }
-            }
-            Some(Action::Rotate) => {
-                rotation = (rotation + 90) % 360;
-                let _ = m.set_property("video-rotate", rotation);
             }
             None if !active => break,
             None => {}
@@ -191,22 +177,10 @@ fn run(m: Arc<Mpv>, bus: Bus, rx: Receiver<Action>) {
             last = Instant::now();
             let yes = |k| m.get_property::<String>(k).is_ok_and(|s| s == "yes");
             let val = |k| m.get_property::<f64>(k).unwrap_or_default().max(0.);
-            let mut display = [val("dwidth") as u32, val("dheight") as u32];
-            if (val("video-params/rotate") as i64).rem_euclid(180) == 90 {
-                display.swap(0, 1);
-            }
             let state = State {
-                margins: [
-                    "osd-dimensions/w",
-                    "osd-dimensions/h",
-                    "osd-dimensions/ml",
-                    "osd-dimensions/mr",
-                    "osd-dimensions/mt",
-                    "osd-dimensions/mb",
-                ]
-                .map(|key| val(key) as u32),
                 fps: val("container-fps"),
-                display,
+                display: [val("dwidth") as u32, val("dheight") as u32],
+                rotation: (val("video-dec-params/rotate") as u32 / 90) % 4,
                 size: [val("width") as u32, val("height") as u32],
                 paused: yes("pause"),
                 mute: yes("mute"),
@@ -222,23 +196,24 @@ fn run(m: Arc<Mpv>, bus: Bus, rx: Receiver<Action>) {
     }
 }
 impl Player {
-    pub fn new(cc: &eframe::CreationContext<'_>, bus: Bus) -> Result<Self> {
+    pub fn new(bus: Bus, gpu: eframe::egui_wgpu::RenderState) -> Self {
         let (tx, rx) = mpsc::channel();
-        Ok(Self {
+        Self {
             tx,
             worker: None,
-            loader: cc.get_proc_address.clone().context("Falta OpenGL")?,
+            gpu,
+            render: None,
             bus,
             rx: Some(rx),
             starting: false,
             state: State::default(),
 
+            request: 0,
             thumb: None,
-            fit: 1.,
             zoom: 1.,
             pan: Vec2::ZERO,
             actual: false,
-        })
+        }
     }
     fn init() -> Result<Arc<Mpv>> {
         // Cargar desde la carpeta del ejecutable y mantener el módulo durante el proceso.
@@ -268,6 +243,8 @@ impl Player {
                 ("hwdec", "auto-safe"),
                 ("keep-open", "yes"),
                 ("vo", "libmpv"),
+                ("video-rotate", "no"),
+                ("keepaspect", "no"),
                 ("osd-level", "0"),
                 ("demuxer-lavf-o", "protocol_whitelist=file"),
             ] {
@@ -280,7 +257,11 @@ impl Player {
     pub fn attach(&mut self, result: Result<Arc<Mpv>>) -> Result<()> {
         self.starting = false;
         let mpv = result?;
-        render::start(self.loader.clone(), self.bus.1.clone(), mpv.clone())?;
+        self.render = Some(render::Render::new(
+            self.gpu.clone(),
+            self.bus.1.clone(),
+            mpv.clone(),
+        )?);
         let bus = self.bus.clone();
         let rx = self.rx.take().context("Reproductor ya iniciado")?;
         self.worker = Some(
@@ -290,6 +271,9 @@ impl Player {
         );
         Ok(())
     }
+    pub fn texture(&self) -> Option<&wgpu::Texture> {
+        self.render.as_ref()?.texture()
+    }
     pub fn sender(&self) -> Sender<Action> {
         self.tx.clone()
     }
@@ -297,8 +281,11 @@ impl Player {
         let _ = self.tx.send(a);
     }
     pub fn open(&mut self, p: Option<&PathBuf>, id: u64) {
+        if let Some(render) = &mut self.render {
+            render.clear();
+        }
+        self.request = id;
         self.thumb = p.map(|_| id);
-        self.fit = 1.;
         self.state = State::default();
         if !self.starting && self.worker.is_none() {
             if p.is_none() {
@@ -312,14 +299,11 @@ impl Player {
         self.zoom = 1.;
         self.pan = Vec2::ZERO;
         self.actual = false;
-        if p.is_some() {
-            self.send(Action::View(0., 0., 0., false));
-        }
     }
     pub fn update(&mut self, s: State) {
         self.state = s;
     }
-    pub fn zoom_by(&mut self, f: f32, rect: egui::Rect) {
+    pub fn zoom_by(&mut self, f: f32) {
         if f == 0. {
             self.zoom = 1.;
             self.pan = Vec2::ZERO;
@@ -327,21 +311,6 @@ impl Player {
         } else {
             self.zoom = (self.zoom * f).clamp(0.25, 16.);
         }
-        self.apply_view(rect);
-    }
-    fn apply_view(&self, rect: egui::Rect) {
-        let zoom = if self.actual {
-            self.zoom
-        } else {
-            self.zoom * self.fit
-        };
-        let pan = self.pan / rect.size() / zoom;
-        self.send(Action::View(
-            zoom.log2().into(),
-            pan.x.into(),
-            pan.y.into(),
-            self.actual,
-        ));
     }
     pub fn percent(&self) -> f32 {
         self.zoom * 100.
@@ -352,43 +321,58 @@ impl Player {
         opts: crate::settings::Options,
         blocked: bool,
         full: bool,
-        bg: egui::Color32,
-    ) {
+        rotation: u32,
+    ) -> Option<egui::Rect> {
         let rect = ui.max_rect();
         let [w, h] = self.state.display;
+        let size = Vec2::new(w.max(1) as f32, h.max(1) as f32);
+        let rotated = if rotation % 2 == 1 {
+            Vec2::new(size.y, size.x)
+        } else {
+            size
+        };
+        let dpi = ui.ctx().pixels_per_point();
+        let fit = if self.actual {
+            1. / dpi
+        } else {
+            (hud::stage(rect, full).size() / rotated).min_elem()
+        };
+        let frame = egui::Rect::from_center_size(rect.center() + self.pan, size * fit * self.zoom);
         let thumb = if w > 0 && h > 0 && self.state.time > 0.04 {
             self.thumb.take().map(|id| (id, self.bus.clone()))
         } else {
             None
         };
-        render::paint(
-            ui,
-            thumb,
-            (bg.a() < 255).then_some((self.state.margins, bg)),
-        );
-        if w > 0 && h > 0 {
-            let size = Vec2::new(w as f32, h as f32);
-            let frame = size * (rect.size() / size).min_elem();
-            let available = hud::stage(rect, full).size();
-            let scale = (available / frame).min_elem();
-            if (self.fit - scale).abs() > 0.0001 {
-                self.fit = scale;
-                self.apply_view(rect);
+        let render = self.render.as_mut()?;
+        // Subir sólo los píxeles necesarios. wgpu aplica el zoom, el giro y el desplazamiento.
+        let pixels = size * (fit * self.zoom * dpi).min(1.);
+        let id = match render.upload(pixels, thumb) {
+            Ok(id) => id,
+            Err(e) => {
+                self.bus
+                    .send(Event::Video(self.request, Err(e.to_string())));
+                return None;
             }
-            if !full && self.zoom == 1. && !self.actual && self.pan == Vec2::ZERO {
-                hud::mask(
-                    ui,
-                    egui::Rect::from_center_size(rect.center(), frame * scale),
-                    bg,
-                );
-            }
+        };
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let image = egui::Image::new((id, frame.size()));
+        if rotation == 0 && !full && self.zoom == 1. && !self.actual {
+            image.corner_radius(8).paint_at(ui, frame);
+        } else {
+            image
+                .rotate(
+                    rotation as f32 * std::f32::consts::FRAC_PI_2,
+                    Vec2::splat(0.5),
+                )
+                .paint_at(ui, frame);
         }
         if blocked {
-            return;
+            return Some(frame);
         }
         let key = |k| ui.input(|i| i.key_pressed(k));
         let ctrl = ui.input(|i| i.modifiers.ctrl);
-        let rect = ui.max_rect();
         let scroll = ui.input(|i| i.smooth_scroll_delta().y);
         let mut changed = false;
         if key(Key::Num0) || key(Key::Num1) {
@@ -412,7 +396,7 @@ impl Player {
             changed = true;
         }
         if changed {
-            self.apply_view(rect);
+            ui.ctx().request_repaint();
         }
         if key(Key::Space) {
             self.send(Action::Pause)
@@ -432,13 +416,11 @@ impl Player {
         if key(Key::M) {
             self.send(Action::Mute)
         }
-        if key(Key::R) {
-            self.send(Action::Rotate)
-        }
+        Some(frame)
     }
     pub fn shutdown(&mut self) {
         self.send(Action::Quit);
-        render::stop();
+        self.render = None;
         if let Some(w) = self.worker.take() {
             let _ = w.join();
         }

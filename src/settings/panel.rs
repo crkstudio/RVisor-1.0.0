@@ -196,11 +196,13 @@ impl Body<'_> {
     fn segments(&self, r: Rect, id: &str, names: &[&str], idx: &mut usize) {
         let p = self.ui.painter();
         p.rect_filled(r, 8., self.t.ink().gamma_multiply(0.065));
-        let w = (r.width() - 6.) / names.len() as f32;
+        let cols = names.len().min(6);
+        let w = (r.width() - 6.) / cols as f32;
+        let h = (r.height() - 6.) / names.len().div_ceil(cols) as f32;
         for (i, name) in names.iter().enumerate() {
             let b = Rect::from_min_size(
-                r.min + vec2(3. + w * i as f32, 3.),
-                vec2(w, r.height() - 6.),
+                r.min + vec2(3. + w * (i % cols) as f32, 3. + h * (i / cols) as f32),
+                vec2(w, h),
             );
             let res = button(self.ui, &format!("{id}{i}"), b);
             if res.clicked() {
@@ -377,6 +379,7 @@ impl App {
             let h = match tab {
                 0 => 338.,
                 1 => 240.,
+                2 => 488.,
                 5 => 370.,
                 6 => 382.,
                 _ => 444.,
@@ -609,7 +612,7 @@ impl App {
                         [
                             "",
                             "",
-                            "Guarda una copia sin modificar el original.",
+                            "Guardá copias sin modificar los originales.",
                             "Preferencias de tu cuenta de Windows.",
                             "Actualizaciones firmadas de GitHub o de un archivo.",
                         ][tab],
@@ -680,32 +683,33 @@ impl App {
     fn conversion(&mut self, b: &Body) {
         let w = b.w();
         let c = &mut self.settings.convert;
-        let source = c
-            .source
-            .as_ref()
-            .or_else(|| self.path.as_ref().filter(|_| self.base.is_some()));
-        let name = source
-            .and_then(|p| p.file_name())
-            .map(|s| s.to_string_lossy());
-        b.truncate(
-            0.,
-            117.,
-            w - 106.,
-            name.as_deref().unwrap_or("Elegí una foto"),
-            b.t.ink(),
-        );
+        let sources = if c.sources.is_empty() && self.base.is_some() {
+            self.path.as_slice()
+        } else {
+            &c.sources
+        };
+        let name = match sources {
+            [] => "Elegí una o varias imágenes".to_owned(),
+            [p] => p
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+            _ => format!("{} imágenes seleccionadas", sources.len()),
+        };
+        b.truncate(0., 117., w - 106., &name, b.t.ink());
         if b.action(b.rect(w - 94., 99., 94., 36.), "Elegir…", false, !c.busy) {
             c.busy = true;
             convert::choose(self.bus.clone());
         }
-        if c.source.is_none() && source.is_some() {
+        if c.sources.is_empty() && !sources.is_empty() {
             let [width, height] = self.meta.size;
             b.hint(
                 148.,
                 &format!("{}    ·    {} × {} px", self.meta.format, width, height),
             );
         }
-        if c.source.is_some()
+        if !c.sources.is_empty()
             && self.base.is_some()
             && b.action(
                 b.rect(0., 140., 145., 27.),
@@ -714,47 +718,55 @@ impl App {
                 !c.busy,
             )
         {
-            c.source = None;
+            c.sources.clear();
             c.status.clear();
             c.last = None;
             return;
         }
         b.segments(
-            b.rect(0., 178., w, 40.),
+            b.rect(0., 178., w, 100.),
             "formato",
-            &["PNG", "JPG", "WebP", "BMP", "TIFF"],
+            convert::FORMATS,
             &mut c.format,
         );
-        b.row(249., "Tamaño", &["100 %", "50 %", "25 %"], &mut c.scale);
-        if c.format == 1 {
+        b.row(309., "Tamaño", &["100 %", "50 %", "25 %"], &mut c.scale);
+        if convert::FORMATS[c.format] == "JPG" {
             b.row(
-                296.,
+                356.,
                 "Calidad JPG",
                 &["92 %", "80 %", "100 %"],
                 &mut c.quality,
             );
         } else {
             b.hint(
-                296.,
-                if c.format == 2 {
-                    "WebP sin pérdida · Sin metadatos"
-                } else {
-                    "Foto estática · Sin metadatos"
+                356.,
+                match convert::FORMATS[c.format] {
+                    "WebP" => "WebP sin pérdida · Sin metadatos",
+                    "GIF" => "Admite GIF y WebP animados",
+                    "ICO" => "Hasta 256 × 256 px",
+                    "PBM" => "Blanco y negro · Fondo blanco",
+                    "PGM" => "Escala de grises · Fondo blanco",
+                    "PPM" | "HDR" => "Transparencia sobre blanco",
+                    "FF" => "Farbfeld · Sin metadatos",
+                    _ => "Imagen estática · Sin metadatos",
                 },
             );
         }
         if b.action(
-            b.rect(0., 330., w, 43.),
-            "Guardar copia…",
+            b.rect(0., 390., w, 43.),
+            if sources.len() > 1 {
+                "Guardar copias…"
+            } else {
+                "Guardar copia…"
+            },
             true,
-            !c.busy && source.is_some(),
-        ) && let Some(src) = source.cloned()
-        {
-            c.save(src, self.bus.clone());
+            !c.busy && !sources.is_empty(),
+        ) {
+            c.save(sources.to_vec(), self.bus.clone());
         }
         if let Some(last) = &c.last {
             if b.action(
-                b.rect(0., 380., w, 31.),
+                b.rect(0., 436., w, 31.),
                 "Abrir copia guardada",
                 false,
                 !c.busy,
@@ -764,9 +776,9 @@ impl App {
             }
         } else {
             b.hint(
-                396.,
+                452.,
                 if c.status.is_empty() {
-                    if c.format == 1 {
+                    if convert::FORMATS[c.format] == "JPG" {
                         "Transparencia sobre blanco · Sin metadatos"
                     } else {
                         "Conversión local   ·   Ctrl + E"

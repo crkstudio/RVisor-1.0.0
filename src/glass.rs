@@ -1,10 +1,9 @@
-//! HyperGlass de RustyFiles adaptado al framebuffer de egui y mpv.
+//! HyperGlass de RustyFiles adaptado a las texturas de egui y mpv.
 use eframe::{
     egui::{self, Color32, Pos2, Rect},
-    glow::{self, HasContext},
+    egui_wgpu,
 };
-use std::sync::Arc;
-
+use wgpu::util::DeviceExt;
 pub const BACKDROP: Color32 = Color32::from_rgba_premultiplied(7, 7, 9, 105);
 
 pub struct Chrome {
@@ -161,112 +160,41 @@ pub fn bright(image: &egui::ColorImage) -> bool {
     }
     total > 64 * 256 * 159
 }
-const VERTEX: &str = r#"#version 330 core
-void main(){
- vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
- gl_Position=vec4(p*2.-1.,0.,1.);
-}"#;
-#[derive(Clone, Copy)]
-struct Gpu {
-    program: glow::Program,
-    texture: glow::Texture,
-    vao: glow::VertexArray,
+
+fn pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+    let module = device.create_shader_module(wgpu::include_wgsl!("hyperglass.wgsl"));
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("HyperGlass"),
+        layout: None,
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: None,
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: None,
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    })
 }
-impl Gpu {
-    fn create(gl: &glow::Context) -> Result<Self, String> {
-        // El contexto pertenece a eframe. Los objetos viven hasta on_exit.
-        unsafe {
-            let program = gl.create_program()?;
-            for (kind, source) in [
-                (glow::VERTEX_SHADER, VERTEX),
-                (glow::FRAGMENT_SHADER, include_str!("hyperglass.frag")),
-            ] {
-                let shader = match gl.create_shader(kind) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        gl.delete_program(program);
-                        return Err(e);
-                    }
-                };
-                gl.shader_source(shader, source);
-                gl.compile_shader(shader);
-                if !gl.get_shader_compile_status(shader) {
-                    let error = gl.get_shader_info_log(shader);
-                    gl.delete_shader(shader);
-                    gl.delete_program(program);
-                    return Err(error);
-                }
-                gl.attach_shader(program, shader);
-                gl.delete_shader(shader);
-            }
-            gl.link_program(program);
-            if !gl.get_program_link_status(program) {
-                let error = gl.get_program_info_log(program);
-                gl.delete_program(program);
-                return Err(error);
-            }
-            let vao = gl
-                .create_vertex_array()
-                .inspect_err(|_| gl.delete_program(program))?;
-            let texture = gl.create_texture().inspect_err(|_| {
-                gl.delete_vertex_array(vao);
-                gl.delete_program(program)
-            })?;
-            let old = gl.get_parameter_texture(glow::TEXTURE_BINDING_2D);
-            gl.bind_texture(glow::TEXTURE_2D, Some(texture));
-            for (key, v) in [
-                (glow::TEXTURE_MIN_FILTER, glow::LINEAR_MIPMAP_LINEAR),
-                (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
-                (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
-                (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
-            ] {
-                gl.tex_parameter_i32(glow::TEXTURE_2D, key, v as i32);
-            }
-            gl.bind_texture(glow::TEXTURE_2D, old);
-            Ok(Self {
-                program,
-                texture,
-                vao,
-            })
-        }
-    }
-    fn capture(self, ui: &egui::Ui, resize: bool) {
-        ui.painter().add(egui::PaintCallback {
-            rect: ui.max_rect(),
-            callback: Arc::new(eframe::egui_glow::CallbackFn::new(move |info, painter| {
-                let [w, h] = info.screen_size_px.map(|v| v as i32);
-                let gl = painter.gl();
-                unsafe {
-                    gl.active_texture(glow::TEXTURE0);
-                    gl.bind_texture(glow::TEXTURE_2D, Some(self.texture));
-                    if resize {
-                        gl.tex_image_2d(
-                            glow::TEXTURE_2D,
-                            0,
-                            glow::RGBA8 as i32,
-                            w,
-                            h,
-                            0,
-                            glow::RGBA,
-                            glow::UNSIGNED_BYTE,
-                            glow::PixelUnpackData::Slice(None),
-                        );
-                    }
-                    gl.copy_tex_sub_image_2d(glow::TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
-                    gl.generate_mipmap(glow::TEXTURE_2D);
-                    gl.bind_texture(glow::TEXTURE_2D, None);
-                }
-            })),
-        });
-    }
-}
+
 #[derive(Default)]
 pub struct Glass {
     pub bright: bool,
     pub solid: bool,
-    failed: bool,
-    gpu: Option<Gpu>,
-    size: [i32; 2],
+    pipeline: Option<wgpu::RenderPipeline>,
     pub layer: Option<Layer>,
 }
 impl Glass {
@@ -274,100 +202,115 @@ impl Glass {
         self.bright = false;
         self.layer = None;
     }
-    pub fn update(&mut self, ui: &egui::Ui, frame: &mut eframe::Frame, active: bool) {
-        self.layer = None;
-        if !active || self.failed || self.solid {
-            return;
-        }
-        let Some(gl) = frame.gl() else {
-            return;
-        };
-        if self.gpu.is_none() {
-            match Gpu::create(gl) {
-                Ok(g) => self.gpu = Some(g),
-                Err(e) => {
-                    eprintln!("HyperGlass: {e}");
-                    self.failed = true;
-                    return;
-                }
-            }
-        }
-        let pixels = ui.max_rect().size() * ui.ctx().pixels_per_point();
-        let size = [pixels.x, pixels.y].map(|x| x.round() as i32);
-        if size.iter().any(|&v| v < 1) {
-            return;
-        }
-        if let Some(gpu) = self.gpu {
-            gpu.capture(ui, self.size != size);
-            self.size = size;
-            self.layer = Some(Layer {
-                gpu,
-                bright: self.bright,
-                pointer: ui.input(|i| i.pointer.hover_pos()),
-            });
-        }
-    }
-    pub fn shutdown(&mut self, gl: Option<&glow::Context>) {
-        if let (Some(g), Some(gl)) = (self.gpu.take(), gl) {
-            unsafe {
-                gl.delete_texture(g.texture);
-                gl.delete_vertex_array(g.vao);
-                gl.delete_program(g.program);
-            }
-        }
+    pub fn update(
+        &mut self,
+        ui: &egui::Ui,
+        gpu: &egui_wgpu::RenderState,
+        texture: &wgpu::Texture,
+        frame: Rect,
+        rotation: u32,
+        flip: bool,
+    ) {
+        let pipeline = self
+            .pipeline
+            .get_or_insert_with(|| pipeline(&gpu.device, gpu.target_format));
+        let angle = rotation as f32 * std::f32::consts::FRAC_PI_2;
+        self.layer = Some(Layer {
+            pipeline: pipeline.clone(),
+            device: gpu.device.clone(),
+            view: texture.create_view(&Default::default()),
+            sampler: gpu.device.create_sampler(&wgpu::SamplerDescriptor {
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
+            frame,
+            angle,
+            flip,
+            scale: ui.ctx().pixels_per_point(),
+            bright: self.bright,
+            pointer: ui.input(|i| i.pointer.hover_pos()),
+        });
     }
 }
-#[derive(Clone, Copy)]
 pub struct Layer {
-    gpu: Gpu,
-    pub bright: bool,
+    device: wgpu::Device,
+    pipeline: wgpu::RenderPipeline,
+    view: wgpu::TextureView,
+    sampler: wgpu::Sampler,
+    frame: Rect,
+    angle: f32,
+    flip: bool,
+    scale: f32,
+    bright: bool,
     pointer: Option<Pos2>,
 }
 impl Layer {
-    pub fn shape(self, r: Rect, radius: f32, opacity: f32) -> egui::Shape {
-        let g = self.gpu;
+    pub fn shape(&self, r: Rect, radius: f32, opacity: f32) -> egui::Shape {
         let c = r.center();
         let light = (egui::vec2(-0.65, -0.8)
             + self
                 .pointer
                 .map_or(egui::Vec2::ZERO, |p| (p - c).normalized() * 0.52))
         .normalized();
-        egui::Shape::Callback(egui::PaintCallback {
-            rect: r,
-            callback: Arc::new(eframe::egui_glow::CallbackFn::new(move |info, painter| {
-                let gl = painter.gl();
-                unsafe {
-                    gl.use_program(Some(g.program));
-                    gl.bind_vertex_array(Some(g.vao));
-                    gl.active_texture(glow::TEXTURE0);
-                    gl.bind_texture(glow::TEXTURE_2D, Some(g.texture));
-                    let loc = |name| gl.get_uniform_location(g.program, name);
-                    gl.uniform_1_i32(loc("scene").as_ref(), 0);
-                    gl.uniform_2_f32(
-                        loc("screen").as_ref(),
-                        info.screen_size_px[0] as f32,
-                        info.screen_size_px[1] as f32,
-                    );
-                    gl.uniform_4_f32(
-                        loc("panel").as_ref(),
-                        c.x,
-                        c.y,
-                        r.width() * 0.5,
-                        r.height() * 0.5,
-                    );
-                    gl.uniform_4_f32(
-                        loc("style").as_ref(),
-                        radius,
-                        info.pixels_per_point,
-                        opacity,
-                        if self.bright { 1. } else { 0. },
-                    );
-                    gl.uniform_2_f32(loc("light").as_ref(), light.x, light.y);
-                    gl.draw_arrays(glow::TRIANGLES, 0, 3);
-                    gl.bind_texture(glow::TEXTURE_2D, None);
-                }
-            })),
-        })
+        let f = self.frame;
+        let params = [
+            c.x,
+            c.y,
+            r.width() * 0.5,
+            r.height() * 0.5,
+            radius,
+            self.scale,
+            opacity,
+            if self.bright { 1. } else { 0. },
+            light.x,
+            light.y,
+            self.angle.cos(),
+            self.angle.sin(),
+            f.center().x,
+            f.center().y,
+            if self.flip { -f.width() } else { f.width() },
+            f.height(),
+        ];
+        let uniform = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("HyperGlass"),
+                contents: bytemuck::cast_slice(&params),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("HyperGlass"),
+            layout: &self.pipeline.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&self.view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: uniform.as_entire_binding(),
+                },
+            ],
+        });
+        egui_wgpu::Callback::new_paint_callback(r, Panel(self.pipeline.clone(), group)).into()
+    }
+}
+struct Panel(wgpu::RenderPipeline, wgpu::BindGroup);
+impl egui_wgpu::CallbackTrait for Panel {
+    fn paint(
+        &self,
+        _: egui::PaintCallbackInfo,
+        pass: &mut wgpu::RenderPass<'static>,
+        _: &egui_wgpu::CallbackResources,
+    ) {
+        pass.set_pipeline(&self.0);
+        pass.set_bind_group(0, &self.1, &[]);
+        pass.draw(0..3, 0..1);
     }
 }
 #[test]

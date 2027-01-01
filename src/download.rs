@@ -2,11 +2,7 @@ use super::*;
 use egui::{Button, RichText};
 mod native;
 
-const SITES: [(&str, &str); 3] = [
-    ("TikTok", "https://ssstik.io/es"),
-    ("X / Twitter", "https://ssstwitter.com/es"),
-    ("Instagram", "https://sssinstagram.com/es"),
-];
+const SITES: [&str; 3] = ["TikTok", "X / Twitter", "Instagram"];
 
 fn post(input: &str) -> Option<(usize, &str)> {
     if input.len() > 4096
@@ -129,7 +125,7 @@ impl Downloads {
                         });
                         ui.add_space(8.);
                         let site = platform(self.url.trim());
-                        let title = if self.retry { "Reintentar descarga".to_owned() } else {site.map_or("Descargar MP4".to_owned(), |i| format!("Descargar MP4 de {}", SITES[i].0))};
+                        let title = if self.retry { "Reintentar descarga".to_owned() } else {site.map_or("Descargar MP4".to_owned(), |i| format!("Descargar MP4 de {}", SITES[i]))};
                         start |= ui.add_sized([ui.available_width(),36.],Button::new(RichText::new(title).color(egui::Color32::WHITE).size(14.)).fill(hud::PRIMARY).corner_radius(8.)).clicked();
                         if start {
                             self.saved = None;
@@ -155,12 +151,6 @@ impl Downloads {
                             close = true;
                         }
                     }
-                    ui.add_space(10.);
-                    ui.separator();
-                    ui.label(RichText::new("Otros formatos en el navegador").color(theme.muted()));
-                    ui.horizontal_wrapped(|ui| {
-                        for (name,url) in SITES {ui.hyperlink_to(name,url);}
-                    });
                 });
             });
         if close || modal.should_close() {

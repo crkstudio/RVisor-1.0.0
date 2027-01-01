@@ -309,33 +309,6 @@ pub fn stage(r: Rect, full: bool) -> Rect {
     s.max.y -= 24.;
     s
 }
-pub fn mask(ui: &Ui, r: Rect, bg: Color) {
-    // Redondear el marco de mpv sin tocar los píxeles del archivo.
-    for sign in [vec2(1., 1.), vec2(-1., 1.), vec2(1., -1.), vec2(-1., -1.)] {
-        let corner = r.center() + r.size() * sign * 0.5;
-        let center = corner - sign * 8.;
-        let mut mesh = egui::Mesh::default();
-        mesh.colored_vertex(corner + sign * 2., bg);
-        for i in 0..=12 {
-            let edge =
-                center + Vec2::angled(i as f32 * std::f32::consts::FRAC_PI_2 / 12.) * sign * 8.;
-            mesh.colored_vertex(edge, bg);
-            if i > 0 {
-                mesh.add_triangle(0, i, i + 1);
-            }
-        }
-        ui.painter().add(mesh);
-    }
-    let v = ui.max_rect();
-    for (a, b) in [
-        (v.min, pos2(v.right(), r.top())),
-        (pos2(v.left(), r.bottom()), v.max),
-        (v.min, pos2(r.left(), v.bottom())),
-        (pos2(r.right(), v.top()), v.max),
-    ] {
-        ui.painter().rect_filled(Rect::from_min_max(a, b), 0, bg);
-    }
-}
 pub fn thumbnail(im: &egui::ColorImage) -> Vec<u8> {
     let [w, h] = im.resolution();
     let scale = (w as f32 / 64.).min(h as f32 / 48.);
@@ -469,7 +442,7 @@ impl App {
         let _ = self.log.send("inicio?".into());
     }
     fn surface(&self, ui: &Ui, r: Rect, radius: f32, col: Color, opacity: f32) {
-        if let Some(layer) = self.glass.layer {
+        if let Some(layer) = &self.glass.layer {
             ui.painter().add(layer.shape(r, radius, opacity));
         } else {
             ui.painter().rect_filled(r, radius, col);
@@ -555,23 +528,15 @@ impl App {
         }
         if !compact {
             if r.height() >= 540. {
-                egui::Image::new(&self.logo).paint_at(ui, box_at(r.center().x, y - 146., 54., 54.));
+                egui::Image::new(&self.logo).paint_at(ui, box_at(r.center().x, y - 121., 54., 54.));
             }
             bold(
                 ui,
-                pos2(r.center().x, y - 80.),
+                pos2(r.center().x, y - 55.),
                 A::CENTER_CENTER,
                 "RVisor",
                 36.,
                 ink,
-            );
-            label(
-                ui,
-                pos2(r.center().x, y - 44.),
-                A::CENTER_CENTER,
-                "Visor minimalista de fotos, videos y medios para PC.",
-                if narrow { 12. } else { 14. },
-                muted,
             );
         }
         let gap = if narrow { 8. } else { 16. };
@@ -588,7 +553,7 @@ impl App {
             (
                 "\u{e2c8}",
                 "Abrir archivo",
-                "Foto, RAW o video local",
+                "Foto, SVG, RAW o video",
                 "Ctrl+O",
             ),
             (
@@ -600,7 +565,7 @@ impl App {
             (
                 "\u{e8d4}",
                 "Convertir archivo",
-                "PNG, JPG, WebP o TIFF",
+                "Una o varias imágenes",
                 "Ctrl+K",
             ),
         ]
@@ -758,7 +723,7 @@ impl App {
                 ui,
                 r.center_bottom() - vec2(0., 20.),
                 A::CENTER_CENTER,
-                "MP4 · MKV · MOV · WEBM · RAW · PNG · JPG · WEBP · AVIF",
+                "MP4 · MKV · MOV · WEBM · RAW · SVG · PNG · JPG · WEBP · AVIF",
                 muted,
             );
         }
@@ -785,9 +750,9 @@ impl App {
         }
         res.clicked()
     }
-    fn zoom_by(&mut self, f: f32, r: Rect) {
+    fn zoom_by(&mut self, f: f32) {
         if self.is_video {
-            self.video.zoom_by(f, r);
+            self.video.zoom_by(f);
         } else if f == 0. {
             self.zoom = None;
             self.offset = Vec2::ZERO;
@@ -874,7 +839,7 @@ impl App {
             return true;
         }
         if key(Key::Z) {
-            self.zoom_by(1.25, ui.max_rect());
+            self.zoom_by(1.25);
         }
         if key(Key::L) && self.is_video {
             self.hud.repeat ^= true;
@@ -1211,7 +1176,7 @@ impl App {
         });
         let y = r.bottom() - if hints { 74. } else { 41. };
         let b = box_at(r.center().x, y, width, 60.);
-        if let Some(layer) = self.glass.layer {
+        if let Some(layer) = &self.glass.layer {
             p.add(layer.shape(b, 16., alpha));
         } else {
             self.floating(ui, b, t.surface());
@@ -1293,7 +1258,7 @@ impl App {
             }
             if wide {
                 if self.tool(ui, button(z + 18., 34.), "\u{e41a}", "Rotar video", false) {
-                    self.video.send(Action::Rotate);
+                    self.rotation = (self.rotation + 1) % 4;
                 }
                 if self.tool(
                     ui,
@@ -1308,7 +1273,7 @@ impl App {
         } else {
             if self.tool(ui, button(left + 28., 36.), "\u{e41a}", "Rotar 90°", false) {
                 self.rotation = (self.rotation + 1) % 4;
-                self.zoom_by(0., r);
+                self.zoom_by(0.);
             }
             if self.tool(
                 ui,
@@ -1334,7 +1299,7 @@ impl App {
                 (122., 34., "\u{e145}", "Acercar", 1.25),
             ] {
                 if self.tool(ui, button(start + x, w), s, tip, false) {
-                    self.zoom_by(f, r);
+                    self.zoom_by(f);
                 }
             }
         }
@@ -1595,12 +1560,8 @@ impl App {
             (Menu::Main, 0) => self.bus.dialog(),
             (Menu::Main, 1) => self.hud.menu = Some(Menu::Recent),
             (Menu::Main, 2) => {
-                if self.is_video {
-                    self.video.send(Action::Rotate)
-                } else {
-                    self.rotation = (self.rotation + 1) % 4;
-                    self.zoom_by(0., r);
-                }
+                self.rotation = (self.rotation + 1) % 4;
+                self.zoom_by(0.);
             }
             (Menu::Main, 3) => {
                 if self.is_video {

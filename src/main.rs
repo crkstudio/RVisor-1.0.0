@@ -4,7 +4,6 @@ mod cache;
 mod convert;
 mod digest;
 mod download;
-mod first_paint;
 mod glass;
 mod hud;
 mod instance;
@@ -36,7 +35,7 @@ enum Event {
     Play(u64),
     Options(settings::Options),
     Conversion(convert::Outcome),
-    ConversionProgress,
+    ConversionProgress(usize, usize),
     DownloadProgress(String),
     Downloaded(Result<Option<PathBuf>>),
     Update(update::Status),
@@ -66,7 +65,7 @@ impl Bus {
         thread::spawn(move || {
             if let Some(path) = rfd::FileDialog::new()
                 .set_title("Abrir foto o video")
-                .add_filter("Fotos y videos", args::TYPES)
+                .add_filter("Fotos y videos", &[args::IMAGES, args::VIDEOS].concat())
                 .pick_file()
             {
                 bus.send(Event::Open(path));
@@ -119,7 +118,7 @@ impl App {
             return;
         }
         if !self.settings.convert.busy {
-            self.settings.convert.source = None;
+            self.settings.convert.sources.clear();
             self.settings.convert.last = None;
             self.settings.convert.status.clear();
         }
@@ -228,8 +227,8 @@ impl App {
                 }
                 Event::Options(o) => self.settings.options = o,
                 Event::Conversion(o) => self.settings.convert.finish(o),
-                Event::ConversionProgress => {
-                    self.settings.convert.status = "Convirtiendo la imagen…".into()
+                Event::ConversionProgress(i, total) => {
+                    self.settings.convert.status = format!("Convirtiendo {i} de {total}…")
                 }
                 Event::Checking => self.settings.update.message = "Verificando la firma…".into(),
                 Event::Update(update::Status::Launched) => self.bus.1.send_viewport_cmd(Cmd::Close),
@@ -371,8 +370,8 @@ impl App {
             ui.ctx().send_viewport_cmd(Cmd::Fullscreen(self.full));
         }
     }
-    fn photo(&mut self, ui: &mut egui::Ui) {
-        let Some(base) = &self.base else { return };
+    fn photo(&mut self, ui: &mut egui::Ui) -> Option<egui::Rect> {
+        let base = self.base.as_ref()?;
         let rect = hud::stage(
             ui.max_rect(),
             self.full || self.hud.hidden || self.settings.theme == settings::Theme::Glass,
@@ -479,6 +478,7 @@ impl App {
                 )
                 .paint_at(ui, frame);
         }
+        Some(frame)
     }
 }
 impl eframe::App for App {
@@ -537,18 +537,21 @@ impl eframe::App for App {
         let background = if acrylic { glass::BACKDROP } else { theme.bg() };
         ui.painter().rect_filled(ui.max_rect(), 0, background);
         let media = !home && !self.settings.open;
+        let mut media_frame = None;
+        let mut rotation = self.rotation;
         if !media {
             self.glass.bright = false;
         } else if self.is_video {
-            self.video.draw(
+            rotation = (rotation + self.video.state.rotation) % 4;
+            media_frame = self.video.draw(
                 ui,
                 self.settings.options,
                 self.downloads.open || self.hud.has_menu(),
                 self.full || self.hud.hidden || glass,
-                background,
+                rotation,
             );
         } else {
-            self.photo(ui);
+            media_frame = self.photo(ui);
             self.glass.bright = self.base.as_ref().is_some_and(|f| f.bright);
         }
 
@@ -561,11 +564,32 @@ impl eframe::App for App {
         } else {
             self.hud.opacity(ui, self.settings.options.seconds())
         };
-        self.glass.update(
-            ui,
-            frame,
-            media && glass && acrylic && alpha > 0. && !self.hud.hidden && !self.downloads.open,
-        );
+        self.glass.layer = None;
+        if media
+            && glass
+            && acrylic
+            && alpha > 0.
+            && !self.hud.hidden
+            && !self.downloads.open
+            && let Some(gpu) = frame.wgpu_render_state()
+            && let Some(rect) = media_frame
+        {
+            if self.is_video {
+                if let Some(texture) = self.video.texture() {
+                    self.glass.update(ui, gpu, texture, rect, rotation, false);
+                }
+            } else if let Some(tex) = &self.tex {
+                let renderer = gpu.renderer.read();
+                if let Some(texture) = renderer.texture(&tex.id()).and_then(|t| t.texture.as_ref())
+                {
+                    self.glass
+                        .update(ui, gpu, texture, rect, self.rotation, self.hud.flip);
+                } else {
+                    // egui sube las imágenes nuevas después del primer pase.
+                    ui.ctx().request_repaint();
+                }
+            }
+        }
         if self.settings.open {
             self.menu(ui);
         } else {
@@ -585,8 +609,7 @@ impl eframe::App for App {
             ));
         }
     }
-    fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
-        self.glass.shutdown(gl);
+    fn on_exit(&mut self) {
         self.video.shutdown();
     }
 }
@@ -608,6 +631,7 @@ fn run() -> Result<()> {
     };
     let initial = path.clone().and_then(cache::Initial::start);
     let options = eframe::NativeOptions {
+        renderer: eframe::Renderer::Wgpu,
         viewport: egui::ViewportBuilder::default()
             .with_icon(egui::IconData {
                 rgba: include_bytes!("../marca/visor.rgba").to_vec(),
@@ -628,14 +652,9 @@ fn run() -> Result<()> {
             hud::fonts(&cc.egui_ctx);
             let (tx, rx) = mpsc::channel();
             let bus = Bus(tx, cc.egui_ctx.clone());
-            use eframe::glow::{self, HasContext};
-            let max = cc
-                .gl
-                .as_ref()
-                .map(|gl| unsafe { gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE) })
-                .unwrap_or(2048)
-                .clamp(2048, 32768) as u32;
-            let video = video::Player::new(cc, bus.clone())?;
+            let gpu = cc.wgpu_render_state.as_ref().context("Falta wgpu")?;
+            let max = gpu.device.limits().max_texture_dimension_2d;
+            let video = video::Player::new(bus.clone(), gpu.clone());
             instance.listen(bus.clone())?;
             let _instance = instance;
             let mut app = App {
@@ -683,12 +702,6 @@ fn run() -> Result<()> {
                 video,
                 is_video: false,
             };
-            if bench && let Some(t) = first_paint::presented() {
-                let _ = app.log.send(format!(
-                    "Primera imagen GDI {} ms",
-                    t.saturating_duration_since(start).as_millis()
-                ));
-            }
             if let Some(p) = path {
                 app.open(p);
             }

@@ -25,7 +25,7 @@ const CAPS: &str = r"Software\VisorRust\Capabilities";
 const APPS: &str = r"Software\RegisteredApplications";
 const CLASS: &str = r"Software\Classes\VisorRust.Media";
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-const EXT: &str = "jpg jpeg png gif webp bmp tif tiff mp4 mkv webm mov avi jxl avif dng arw nef nrw cr2 cr3 crw raf rw2 orf pef srw rwl raw";
+const EXT: &str = "jpg jpeg png gif webp bmp tif tiff svg ico tga qoi ff hdr exr dds pnm pam ppm pgm pbm jfif jpe mp4 mkv webm mov avi jxl avif dng arw nef nrw cr2 cr3 crw raf rw2 orf pef srw rwl raw";
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }

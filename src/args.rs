@@ -2,7 +2,7 @@ use anyhow::{Result, ensure};
 use std::path::{Path, PathBuf};
 use windows_sys::Win32::UI::Shell::StrCmpLogicalW;
 
-pub const TYPES: &[&str] = &[
+pub const IMAGES: &[&str] = &[
     #[cfg(feature = "jxl")]
     "jxl",
     #[cfg(feature = "avif")]
@@ -43,14 +43,25 @@ pub const TYPES: &[&str] = &[
     "bmp",
     "tif",
     "tiff",
-    "mp4",
-    "mkv",
-    "webm",
-    "mov",
-    "avi",
+    "svg",
+    "ico",
+    "tga",
+    "qoi",
+    "ff",
+    "hdr",
+    "exr",
+    "dds",
+    "pnm",
+    "pam",
+    "ppm",
+    "pgm",
+    "pbm",
+    "jfif",
+    "jpe",
 ];
+pub const VIDEOS: &[&str] = &["mp4", "mkv", "webm", "mov", "avi"];
 pub fn video(p: &Path) -> bool {
-    TYPES[TYPES.len() - 5..].contains(&extension(p).as_str())
+    VIDEOS.contains(&extension(p).as_str())
 }
 pub fn extension(p: &Path) -> String {
     p.extension()
@@ -59,6 +70,7 @@ pub fn extension(p: &Path) -> String {
         .to_ascii_lowercase()
 }
 pub fn validate(p: &Path) -> Result<()> {
+    let ext = extension(p);
     let s = p
         .to_str()
         .ok_or_else(|| anyhow::anyhow!("Ruta Unicode inválida"))?;
@@ -78,7 +90,7 @@ pub fn validate(p: &Path) -> Result<()> {
             && !plain.contains(['*', '?', '"', '<', '>', '|'])
             && !plain[if drive { 2 } else { 0 }..].contains(':')
             && s.encode_utf16().count() <= 32766
-            && TYPES.contains(&extension(p).as_str()),
+            && (IMAGES.contains(&ext.as_str()) || VIDEOS.contains(&ext.as_str())),
         "Ruta o formato no admitido"
     );
     Ok(())
