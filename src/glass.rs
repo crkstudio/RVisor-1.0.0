@@ -75,7 +75,8 @@ impl Chrome {
 
     pub fn sync(&mut self, ui: &egui::Ui, custom_frame: bool, enabled: bool) {
         use windows_sys::Win32::UI::Controls::MARGINS;
-        if self.custom_frame != custom_frame {
+        let frame_changed = self.custom_frame != custom_frame;
+        if frame_changed {
             self.custom_frame = custom_frame;
             ui.ctx()
                 .send_viewport_cmd(egui::ViewportCommand::Decorations(!custom_frame));
@@ -85,7 +86,21 @@ impl Chrome {
             return;
         }
         let hwnd = self.hwnd as _;
-        let enabled = enabled && self.composition;
+        // winit reescribe los estilos al cambiar el marco o maximizar. Sin
+        // WS_EX_NOREDIRECTIONBITMAP se ve el fondo anterior con su título.
+        let mut enabled = enabled && self.composition && !frame_changed;
+        let mut refresh = false;
+        if enabled {
+            unsafe {
+                let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+                if style & WS_EX_NOREDIRECTIONBITMAP == 0 {
+                    SetWindowLongW(hwnd, GWL_EXSTYLE, (style | WS_EX_NOREDIRECTIONBITMAP) as i32);
+                    enabled = (GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_NOREDIRECTIONBITMAP) != 0;
+                    refresh = enabled;
+                    self.requested = None;
+                }
+            }
+        }
         // winit conserva WS_CAPTION incluso sin decoraciones y puede volver a
         // aplicarlo al maximizar. Con el marco extendido DWM dibuja otra botonera.
         // Mantener el borde de redimensionado y los estilos de minimizar/maximizar.
@@ -100,16 +115,21 @@ impl Chrome {
                 };
                 if style != 0 && style != wanted {
                     SetWindowLongW(hwnd, GWL_STYLE, wanted as i32);
-                    SetWindowPos(
-                        hwnd,
-                        std::ptr::null_mut(),
-                        0,
-                        0,
-                        0,
-                        0,
-                        SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER,
-                    );
+                    refresh = true;
                 }
+            }
+        }
+        if refresh {
+            unsafe {
+                SetWindowPos(
+                    hwnd,
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER,
+                );
             }
         }
         if self.requested == Some(enabled) {
