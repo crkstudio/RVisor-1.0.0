@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use eframe::egui::ColorImage;
+use egui::ColorImage;
 use image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageReader, metadata::Orientation};
 use std::{
     io::{BufRead, BufReader, Cursor, Read},
@@ -30,7 +30,7 @@ fn reduce_rgb(im: &image::RgbImage, max: [u32; 2], orientation: Orientation) -> 
     let size = if transpose { [height, width] } else { [width, height] };
     let mut output = Vec::with_capacity(width * height);
     if orientation != NoTransforms {
-        output.resize(width * height, eframe::egui::Color32::BLACK);
+        output.resize(width * height, egui::Color32::BLACK);
     }
     let mut sums = vec![0u32; w * 3];
     // En un eje invertido, los empates se redondean hacia el borde contrario.
@@ -56,7 +56,7 @@ fn reduce_rgb(im: &image::RgbImage, max: [u32; 2], orientation: Orientation) -> 
                 }
             }
             let [r, g, b] = rgb.map(|v| (v / n) as u8);
-            let pixel = eframe::egui::Color32::from_rgb(r, g, b);
+            let pixel = egui::Color32::from_rgb(r, g, b);
             if orientation == NoTransforms {
                 output.push(pixel);
             } else {
@@ -288,13 +288,13 @@ impl Decoder for Png {
             && r.output_buffer_size() == Some(dims.0 * dims.1 * 4)
             && !r.is_animated()
         {
-            let mut image = ColorImage::filled([dims.0, dims.1], eframe::egui::Color32::TRANSPARENT);
+            let mut image = ColorImage::filled([dims.0, dims.1], egui::Color32::TRANSPARENT);
             r.decode_into(bytemuck::cast_slice_mut(image.pixels_mut()))
                 .map_err(|_| anyhow::anyhow!("PNG dañado"))?;
             for pixel in image.pixels_mut() {
                 if pixel.a() != 255 {
                     let [r, g, b, a] = pixel.to_array();
-                    *pixel = eframe::egui::Color32::from_rgba_unmultiplied(r, g, b, a);
+                    *pixel = egui::Color32::from_rgba_unmultiplied(r, g, b, a);
                 }
             }
             return Ok(Decoded {
@@ -334,7 +334,7 @@ impl SvgView {
         let sx = self.extent[0] / tree.size().width();
         let sy = self.extent[1] / tree.size().height();
         let mut image =
-            ColorImage::filled([w as usize, h as usize], eframe::egui::Color32::TRANSPARENT);
+            ColorImage::filled([w as usize, h as usize], egui::Color32::TRANSPARENT);
         let draw = |pixels: &mut [u8], x: u32, y: u32, width, height| -> Result<()> {
             let mut target = PixmapMut::from_bytes(pixels, width, height)
                 .context("Tamaño SVG inválido")?;

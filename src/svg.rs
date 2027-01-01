@@ -1,5 +1,5 @@
 use anyhow::{Result, ensure};
-use eframe::{egui, egui_wgpu::RenderState};
+use egui_wgpu::RenderState;
 use resvg::usvg;
 use vello_svg::vello::{
     AaConfig, AaSupport, RenderParams, Renderer, RendererOptions, Scene,

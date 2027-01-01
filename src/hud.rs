@@ -454,20 +454,26 @@ impl App {
         history.truncate(6);
         self.hud.save_history();
     }
-    pub fn home(&mut self) {
+    pub fn release_media(&mut self) {
         self.request += 1;
-        if self.is_video {
-            self.video.open(None, self.request);
-        }
+        self.video.shutdown();
         self.loader.clear(self.request);
         self.svg = None;
         self.meta = Default::default();
-        self.scan_pending = false;
-        self.path = None;
         self.is_video = false;
         self.animation = None;
         self.base = None;
         self.detail = None;
+        self.display.home();
+        self.logo = window::logo(&self.bus.1);
+        self.hud.previews.clear();
+    }
+    pub fn home(&mut self) {
+        if self.display.gpu.is_some() {
+            self.release_media();
+        }
+        self.scan_pending = false;
+        self.path = None;
         self.folder = Vec::new();
         self.index = None;
         self.error.clear();

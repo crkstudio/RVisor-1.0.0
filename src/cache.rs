@@ -158,7 +158,7 @@ impl Initial {
 type VectorJob = (u64, Ready, Option<Box<svg::Engine>>);
 fn vectors(
     bus: Bus,
-    gpu: eframe::egui_wgpu::RenderState,
+    gpu: egui_wgpu::RenderState,
     current: Arc<AtomicU64>,
 ) -> mpsc::SyncSender<VectorJob> {
     let (tx, rx) = mpsc::sync_channel::<VectorJob>(1);
@@ -185,30 +185,39 @@ fn vectors(
 
 pub struct Loader {
     initial: Option<Initial>,
-    tx: Sender<(u64, Job)>,
+    bus: Bus,
+    tx: Option<Sender<(u64, Job)>>,
     latest: Arc<AtomicU64>,
     max: u32,
     screen: [u32; 2],
 }
 impl Loader {
-    pub fn new(
-        bus: Bus,
-        gpu: eframe::egui_wgpu::RenderState,
-        initial: Option<Initial>,
-    ) -> Self {
-        let max = gpu.device.limits().max_texture_dimension_2d;
+    pub fn new(bus: Bus, initial: Option<Initial>) -> Self {
+        let max = wgpu::Limits::default().max_texture_dimension_2d;
         let bounds = initial
             .as_ref()
             .map_or([1920, 1080], |i| i.bounds)
             .map(|n| n.min(max));
-        let (tx, rx) = mpsc::channel();
-        let latest = Arc::new(AtomicU64::new(0));
+        Self {
+            initial,
+            bus,
+            tx: None,
+            latest: Arc::new(AtomicU64::new(0)),
+            max,
+            screen: bounds,
+        }
+    }
 
+    pub fn start(&mut self, gpu: egui_wgpu::RenderState) {
+        let (tx, rx) = mpsc::channel();
+        let bus = self.bus.clone();
+        self.tx = Some(tx);
+        let max = self.max;
         // Consultar la caché y las fechas fuera de la interfaz. Las lecturas pesadas
         // se serializan en otro hilo para que nunca haya dos originales en proceso.
         let cache = Arc::new(Mutex::new(Window::default()));
         let lookup = cache.clone();
-        let current = latest.clone();
+        let current = self.latest.clone();
         let display = bus.clone();
         let (work, queue) = mpsc::channel();
         thread::spawn(move || {
@@ -241,7 +250,7 @@ impl Loader {
                 }
             }
         });
-        let current = latest.clone();
+        let current = self.latest.clone();
         thread::spawn(move || {
             let mut engine = None;
             let mut vector_tx = None;
@@ -273,6 +282,7 @@ impl Loader {
                     }
                     Some((_, Job::Clear, _)) => {
                         engine = None;
+                        vector_tx = None;
                         pending.clear();
                         cache
                             .lock()
@@ -391,13 +401,6 @@ impl Loader {
                 }
             }
         });
-        Self {
-            initial,
-            tx,
-            latest,
-            max,
-            screen: bounds,
-        }
     }
     pub fn monitor(&mut self, ui: &egui::Ui) -> bool {
         let Some(points) = ui.input(|i| i.viewport().monitor_size) else {
@@ -416,9 +419,12 @@ impl Loader {
         let engine = previous
             .filter(|_| args::extension(&path) == "svg")
             .and_then(svg::Svg::release_engine);
-        let _ = self
-            .tx
-            .send((id, Job::Show(path, self.screen, first, engine)));
+        self.send(id, Job::Show(path, self.screen, first, engine));
+    }
+    fn send(&self, id: u64, job: Job) {
+        if let Some(tx) = &self.tx {
+            let _ = tx.send((id, job));
+        }
     }
     pub fn preload(&self, id: u64, path: PathBuf, paths: Vec<PathBuf>) {
         let paths = paths
@@ -426,14 +432,15 @@ impl Loader {
             .take(2)
             .filter(|p| matches!(args::extension(p).as_str(), "jpg" | "jpeg" | "bmp" | "qoi"))
             .collect();
-        let _ = self.tx.send((id, Job::Preload(path, paths)));
+        self.send(id, Job::Preload(path, paths));
     }
-    pub fn clear(&self, id: u64) {
+    pub fn clear(&mut self, id: u64) {
         self.latest.store(id, Ordering::Release);
-        let _ = self.tx.send((id, Job::Clear));
+        self.send(id, Job::Clear);
+        self.tx = None;
     }
     pub fn detail(&self, id: u64, path: PathBuf) {
-        let _ = self.tx.send((id, Job::Detail(path)));
+        self.send(id, Job::Detail(path));
     }
 }
 

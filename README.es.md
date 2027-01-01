@@ -25,7 +25,7 @@ Convertí imágenes sin tocar los originales.
 
 ## Instalación y uso
 
-Ejecutá Visor-1.17.0-x64.exe. Se instala para tu usuario en %LOCALAPPDATA%\Programs\VisorRust y crea un acceso en Inicio. Al terminar podés abrir Configuración → Aplicaciones → Aplicaciones predeterminadas y elegir Visor para las extensiones que quieras. El instalador no establece valores UserChoice. Podés desinstalar desde Aplicaciones instaladas.
+Ejecutá Visor-2.0.0-x64.exe. Se instala para tu usuario en %LOCALAPPDATA%\Programs\VisorRust y crea un acceso en Inicio. Al terminar podés abrir Configuración → Aplicaciones → Aplicaciones predeterminadas y elegir Visor para las extensiones que quieras. El instalador no establece valores UserChoice. Podés desinstalar desde Aplicaciones instaladas.
 
 La edición portátil se usa extrayendo todo el ZIP a una carpeta y ejecutando visor.exe. Mantené las tres DLL al lado del ejecutable. Abrí una foto o video con Ctrl+O, arrastralo a la ventana o ejecutá visor.exe "C:\Fotos\vacaciones 1.jpg". Una segunda apertura reutiliza la ventana de la sesión. Ambas ediciones comparten volumen y registro. La desinstalación conserva las preferencias personales.
 
@@ -104,7 +104,9 @@ RVisor precarga hasta dos imágenes cercanas en formato JPG, JPEG, BMP o QOI. La
 
 Al ampliar, se ve enseguida la textura disponible. RVisor vuelve a leer el archivo cuando el zoom requiere más píxeles de los que contiene esa textura. El detalle llega hasta el límite de la GPU y se libera al ajustar la imagen o navegar. El porcentaje usa las dimensiones originales. Para JPEG grandes, el decodificador puede generar directamente una vista reducida. Otros archivos pueden requerir temporalmente la imagen completa en RAM. Las fotos estáticas liberan los píxeles de la memoria principal tras la transferencia. En GIF y WebP animados se conservan los cuadros adicionales para repetir la animación.
 
-La primera foto se decodifica mientras se inicia wgpu. La interfaz, las fotos y el video comparten la misma superficie de wgpu. Para el video, libmpv entrega fotogramas RGB en memoria y el visor los sube a una textura. Este paso usa CPU y puede afectar al rendimiento con resoluciones altas.
+RVisor dibuja el menú de inicio con la CPU. Al abrir un archivo inicia wgpu y usa la misma superficie para el contenido y los controles. Si iniciás RVisor con una foto, la decodifica mientras arranca wgpu. Para el video, libmpv entrega fotogramas RGB en memoria y el visor los sube a una textura. Este paso usa CPU y puede afectar al rendimiento con resoluciones altas.
+
+Al volver al inicio, RVisor cierra la sesión de video y libera la caché y la superficie gráfica. Tras un segundo en el menú sin tareas activas, pide a Windows que retire páginas de la RAM una sola vez. Parte de la memoria sigue comprometida y puede volver a ocupar RAM al usarla. Abrir el siguiente archivo desde el menú requiere iniciar de nuevo el motor gráfico.
 
 Se descartan pedidos obsoletos. Un archivo de imagen puede ocupar hasta 256 MiB, con 64 millones de píxeles y hasta 65536 por eje. Las animaciones se decodifican en memoria, con hasta 4096 cuadros y 256 MiB acumulados. Las imágenes que exceden la textura disponible se reducen. Los archivos dañados pueden mostrar un error y permiten avanzar. Las carpetas se enumeran después de la carga. La sesión se coordina por mutex y named pipe local.
 

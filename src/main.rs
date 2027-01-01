@@ -13,8 +13,9 @@ mod settings;
 mod svg;
 mod update;
 mod video;
+mod window;
 use anyhow::{Context, Result};
-use eframe::egui::{self, Key, Vec2, ViewportCommand as Cmd};
+use egui::{Key, Vec2, ViewportCommand as Cmd};
 use std::{
     path::PathBuf,
     sync::mpsc::{self, Receiver, Sender},
@@ -105,7 +106,7 @@ struct App {
     is_video: bool,
     loader: cache::Loader,
     logo: egui::TextureHandle,
-    hwnd: isize,
+    display: window::Display,
     custom_frame: bool,
     hud: hud::Hud,
     settings: settings::Settings,
@@ -121,6 +122,15 @@ impl App {
         if let Err(e) = args::validate(&p) {
             self.error = e.to_string();
             return;
+        }
+        if self.display.gpu.is_none() {
+            match self.display.start(&self.bus.1) {
+                Ok(gpu) => self.loader.start(gpu),
+                Err(e) => {
+                    self.error = e.to_string();
+                    return;
+                }
+            }
         }
         if !self.settings.convert.busy {
             self.settings.convert.sources.clear();
@@ -209,7 +219,7 @@ impl App {
                 Event::Thumbnail(id, data) if id == self.request => self.hud.set_thumbnail(data),
                 Event::Notice(msg) => self.hud.notice(msg),
                 Event::Ready(result) => {
-                    if let Err(e) = self.video.attach(result) {
+                    if let Err(e) = self.video.attach(result, self.display.render_state()) {
                         let _ = self.log.send(e.to_string());
                         if self.is_video {
                             self.error = "No se pudo iniciar el video".into();
@@ -515,16 +525,13 @@ fn turn(v: Vec2, n: u32) -> Vec2 {
         _ => v,
     }
 }
-impl eframe::App for App {
-    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
-        self.settings.theme.bg().to_normalized_gamma_f32()
-    }
-
-    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+impl App {
+    fn ui(&mut self, ui: &mut egui::Ui) {
         if ui.input(|i| i.modifiers.alt && i.key_pressed(Key::F4)) {
             ui.ctx().send_viewport_cmd(Cmd::Close);
         }
         if self.loader.monitor(ui)
+            && self.display.gpu.is_some()
             && !self.is_video
             && let Some(path) = self.path.clone()
             && args::extension(&path) != "svg"
@@ -565,7 +572,18 @@ impl eframe::App for App {
             self.menu(ui);
         } else {
             if home {
+                if self.display.gpu.is_some() {
+                    self.release_media();
+                }
                 self.welcome(ui);
+                if !self.downloads.open
+                    && !self.downloads.busy
+                    && !self.settings.convert.busy
+                    && !self.settings.update.busy
+                    && !self.settings.update.searching
+                {
+                    self.display.idle(ui.ctx());
+                }
             } else {
                 media_frame = if self.is_video {
                     self.video.draw(
@@ -600,27 +618,11 @@ impl eframe::App for App {
         }
     }
     fn on_exit(&mut self) {
-        if self.hwnd != 0 {
-            use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
-            unsafe { ShowWindow(self.hwnd as _, SW_HIDE) };
-        }
+        self.display.window.set_visible(false);
         self.hud.flush_history(None);
         self.video.shutdown();
     }
 }
-fn window_handle(cc: &eframe::CreationContext<'_>) -> isize {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use windows_sys::Win32::Graphics::Dwm::*;
-    let Ok(RawWindowHandle::Win32(window)) = cc.window_handle().map(|h| h.as_raw()) else {
-        return 0;
-    };
-    let hwnd = window.hwnd.get();
-    for attr in [DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_USE_IMMERSIVE_DARK_MODE] {
-        unsafe { DwmSetWindowAttribute(hwnd as _, attr as u32, std::ptr::from_ref(&1i32).cast(), 4) };
-    }
-    hwnd
-}
-
 fn run() -> Result<()> {
     let start = Instant::now();
     unsafe {
@@ -638,113 +640,65 @@ fn run() -> Result<()> {
         return Ok(());
     };
     let initial = path.clone().and_then(cache::Initial::start);
-    let mut options = eframe::NativeOptions {
-        renderer: eframe::Renderer::Wgpu,
-        viewport: egui::ViewportBuilder::default()
-            .with_icon(egui::IconData {
-                rgba: include_bytes!("../marca/visor.rgba").to_vec(),
-                width: 64,
-                height: 64,
-            })
-            .with_decorations(path.is_some())
-            .with_inner_size([960., 600.])
-            .with_min_inner_size([360., 220.])
-            .with_drag_and_drop(true),
-        ..Default::default()
-    };
-    options.wgpu_options.surface = eframe::egui_wgpu::SurfaceConfig::LOW_LATENCY;
-    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
-        use std::sync::Arc;
-        setup.native_adapter_selector = Some(Arc::new(|adapters, surface| {
-            adapters
-                .iter()
-                .filter(|a| surface.is_none_or(|s| a.is_surface_supported(s)))
-                .min_by_key(|a| {
-                    let info = a.get_info();
-                    (
-                        info.device_type == wgpu::DeviceType::Cpu,
-                        info.backend != wgpu::Backend::Dx12,
-                        info.device_type != wgpu::DeviceType::IntegratedGpu,
-                    )
-                })
-                .cloned()
-                .ok_or_else(|| "No hay una GPU compatible".to_owned())
-        }));
-        let descriptor = setup.device_descriptor.clone();
-        setup.device_descriptor = Arc::new(move |adapter| wgpu::DeviceDescriptor {
-            memory_hints: wgpu::MemoryHints::MemoryUsage,
-            ..descriptor(adapter)
-        });
-    }
-    eframe::run_native(
-        "Visor",
-        options,
-        Box::new(move |cc| {
-            let (tx, rx) = mpsc::channel();
-            let bus = Bus(tx, cc.egui_ctx.clone());
-            let gpu = cc.wgpu_render_state.as_ref().context("Falta wgpu")?;
-            let loader = cache::Loader::new(bus.clone(), gpu.clone(), initial);
-            hud::fonts(&cc.egui_ctx);
-            let video = video::Player::new(bus.clone(), gpu.clone());
-            instance.listen(bus.clone())?;
-            let _instance = instance;
-            let mut app = App {
-                _instance,
-                loader,
-                log: log::start(bench, bus.clone()),
-                logo: cc.egui_ctx.load_texture(
-                    "RVisor",
-                    egui::ColorImage::from_rgba_unmultiplied(
-                        [64, 64],
-                        include_bytes!("../marca/visor.rgba"),
-                    ),
-                    egui::TextureOptions::LINEAR,
-                ),
-                hwnd: window_handle(cc),
-                custom_frame: path.is_none(),
-                hud: hud::Hud::new(),
-                settings: Default::default(),
-                scale: 1.,
-                bus,
-                rx,
-                path: None,
-                folder: vec![],
-                index: None,
-                request: 0,
-                base: None,
-                detail: None,
-                svg: None,
-                requested: false,
-                detail_failed: false,
-                meta: Default::default(),
-                frame: 0,
-                next: start,
-                downloads: Default::default(),
+    let ctx = egui::Context::default();
+    let (events, display) = window::Display::new(&ctx, path.is_some())?;
+    let (tx, rx) = mpsc::channel();
+    let bus = Bus(tx, ctx.clone());
+    let loader = cache::Loader::new(bus.clone(), initial);
+    hud::fonts(&ctx);
+    let video = video::Player::new(bus.clone());
+    instance.listen(bus.clone())?;
+    let _instance = instance;
+    let mut app = App {
+        _instance,
+        loader,
+        log: log::start(bench, bus.clone()),
+        logo: window::logo(&ctx),
+        display,
+        custom_frame: path.is_none(),
+        hud: hud::Hud::new(),
+        settings: Default::default(),
+        scale: 1.,
+        bus,
+        rx,
+        path: None,
+        folder: vec![],
+        index: None,
+        request: 0,
+        base: None,
+        detail: None,
+        svg: None,
+        requested: false,
+        detail_failed: false,
+        meta: Default::default(),
+        frame: 0,
+        next: start,
+        downloads: Default::default(),
 
-                animation: None,
-                rotation: 0,
-                zoom: None,
-                offset: Vec2::ZERO,
-                paused: false,
-                full: false,
-                error: String::new(),
-                bench,
-                measured: false,
-                scan_pending: false,
-                start,
-                video,
-                is_video: false,
-            };
-            if let Some(p) = path {
-                app.open(p);
-            }
-            if !bench {
-                app.settings.update.start(app.bus.clone());
-            }
-            Ok(Box::new(app))
-        }),
-    )
-    .map_err(|e| anyhow::anyhow!("{e}"))
+        animation: None,
+        rotation: 0,
+        zoom: None,
+        offset: Vec2::ZERO,
+        paused: false,
+        full: false,
+        error: String::new(),
+        bench,
+        measured: false,
+        scan_pending: false,
+        start,
+        video,
+        is_video: false,
+    };
+    if let Some(p) = path {
+        app.open(p);
+    }
+    if !bench {
+        app.settings.update.start(app.bus.clone());
+    }
+    let result = events.run_app(&mut app);
+    app.on_exit();
+    result?;
+    Ok(())
 }
 fn main() {
     if let Err(e) = run() {

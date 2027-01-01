@@ -28,7 +28,6 @@ pub struct State {
     pub mute: bool,
 }
 pub struct Player {
-    gpu: eframe::egui_wgpu::RenderState,
     render: Option<render::Render>,
     bus: Bus,
     rx: Option<Receiver<Action>>,
@@ -217,12 +216,11 @@ fn run(m: Arc<Mpv>, bus: Bus, rx: Receiver<Action>) {
     }
 }
 impl Player {
-    pub fn new(bus: Bus, gpu: eframe::egui_wgpu::RenderState) -> Self {
+    pub fn new(bus: Bus) -> Self {
         let (tx, rx) = mpsc::channel();
         Self {
             tx,
             worker: None,
-            gpu,
             render: None,
             bus,
             rx: Some(rx),
@@ -236,7 +234,7 @@ impl Player {
             actual: false,
         }
     }
-    fn init() -> Result<Arc<Mpv>> {
+    fn load_library() -> Result<()> {
         // Cargar desde la carpeta del ejecutable y mantener el módulo durante el proceso.
         // Evita buscar en el directorio del medio y permite informar si falta una DLL.
         use std::os::windows::ffi::OsStrExt;
@@ -252,6 +250,14 @@ impl Player {
         };
         if module.is_null() {
             return Err(std::io::Error::last_os_error()).context("No se pudo cargar libmpv-2.dll");
+        }
+        Ok(())
+    }
+    fn init() -> Result<Arc<Mpv>> {
+        static LOADED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+        if LOADED.get().is_none() {
+            Self::load_library()?;
+            let _ = LOADED.set(());
         }
         let mpv = Arc::new(Mpv::with_initializer(|m| {
             for (k, v) in [
@@ -275,21 +281,25 @@ impl Player {
         })?);
         Ok(mpv)
     }
-    pub fn attach(&mut self, result: Result<Arc<Mpv>>) -> Result<()> {
+    pub fn attach(&mut self, result: Result<Arc<Mpv>>, gpu: Option<egui_wgpu::RenderState>) -> Result<()> {
         self.starting = false;
+        // Volver al inicio durante la carga descarta la cola de ese video.
+        let Some(rx) = self.rx.take() else {
+            return Ok(());
+        };
         let mpv = result?;
-        self.render = Some(render::Render::new(
-            self.gpu.clone(),
+        let render = render::Render::new(
+            gpu.context("Falta wgpu")?,
             self.bus.1.clone(),
             mpv.clone(),
-        )?);
+        )?;
         let bus = self.bus.clone();
-        let rx = self.rx.take().context("Reproductor ya iniciado")?;
         self.worker = Some(
             thread::Builder::new()
                 .name("mpv".into())
                 .spawn(move || run(mpv, bus, rx))?,
         );
+        self.render = Some(render);
         Ok(())
     }
     pub fn sender(&self) -> Sender<Action> {
@@ -305,13 +315,21 @@ impl Player {
         self.request = id;
         self.thumb = p.map(|_| id);
         self.state = State::default();
-        if !self.starting && self.worker.is_none() {
+        if self.worker.is_none() {
             if p.is_none() {
+                self.rx = None;
                 return;
             }
-            self.starting = true;
-            let bus = self.bus.clone();
-            thread::spawn(move || bus.send(Event::Ready(Self::init())));
+            if self.rx.is_none() {
+                let (tx, rx) = mpsc::channel();
+                self.tx = tx;
+                self.rx = Some(rx);
+            }
+            if !self.starting {
+                self.starting = true;
+                let bus = self.bus.clone();
+                thread::spawn(move || bus.send(Event::Ready(Self::init())));
+            }
         }
         self.send(Action::Load(p.cloned(), id));
         self.zoom = 1.;
@@ -437,9 +455,12 @@ impl Player {
         Some(frame)
     }
     pub fn shutdown(&mut self) {
-        self.send(Action::Quit);
-        self.render = None;
+        self.rx = None;
+        self.thumb = None;
+        self.state = State::default();
         if let Some(w) = self.worker.take() {
+            self.send(Action::Quit);
+            self.render = None;
             let _ = w.join();
         }
     }

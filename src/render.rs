@@ -1,5 +1,5 @@
 use anyhow::{Result, ensure};
-use eframe::{egui, egui_wgpu::RenderState};
+use egui_wgpu::RenderState;
 use libmpv2_sys as sys;
 use std::{ffi::c_void, ptr, sync::Arc};
 
