@@ -96,14 +96,12 @@ pub enum Theme {
     White,
     #[default]
     Black,
-    Glass,
     Pink,
 }
 impl Theme {
     pub fn parse(s: &str) -> Self {
         match s.trim() {
             "Blanco" => Self::White,
-            "Liquid Glass" => Self::Glass,
             "Rosa" => Self::Pink,
             _ => Self::Black,
         }
@@ -112,13 +110,11 @@ impl Theme {
         match self {
             Self::White => "Blanco",
             Self::Black => "Negro",
-            Self::Glass => "Liquid Glass",
             Self::Pink => "Rosa",
         }
     }
     pub fn low(self) -> C {
         match self {
-            Self::Glass => C::from_rgb(30, 31, 35),
             Self::Black => C::from_rgb(29, 27, 25),
             Self::White => C::from_rgb(249, 242, 238),
             _ => self.surface(),
@@ -126,7 +122,6 @@ impl Theme {
     }
     pub fn high(self) -> C {
         match self {
-            Self::Glass => C::from_rgb(54, 56, 62),
             Self::Black => C::from_rgb(44, 41, 39),
             Self::White => C::from_rgb(232, 225, 221),
             _ => self.surface().lerp_to_gamma(self.ink(), 0.1),
@@ -136,13 +131,11 @@ impl Theme {
         match self {
             Self::White => C::from_rgb(255, 248, 244),
             Self::Black => C::from_rgb(21, 19, 17),
-            Self::Glass => C::from_rgb(23, 24, 27),
             Self::Pink => C::from_rgb(255, 229, 239),
         }
     }
     pub fn ink(self) -> C {
         match self {
-            Self::Glass => C::from_rgb(246, 246, 248),
             Self::White => C::from_rgb(29, 27, 25),
             Self::Pink => C::from_rgb(92, 30, 63),
             _ => C::from_rgb(232, 225, 221),
@@ -150,7 +143,6 @@ impl Theme {
     }
     pub fn muted(self) -> C {
         match self {
-            Self::Glass => C::from_rgb(196, 199, 207),
             Self::White => C::from_rgb(89, 65, 58),
             Self::Pink => C::from_rgb(139, 70, 102),
             _ => C::from_rgb(225, 191, 181),
@@ -174,13 +166,11 @@ impl Theme {
         match self {
             Self::Black => C::from_rgb(33, 31, 29),
             Self::White => C::from_rgb(243, 237, 233),
-            Self::Glass => C::from_rgb(39, 41, 46),
             Self::Pink => C::from_rgba_unmultiplied(255, 244, 249, 241),
         }
     }
     pub fn edge(self) -> C {
         match self {
-            Self::Glass => C::from_white_alpha(31),
             Self::Black => C::from_white_alpha(34),
             _ => self.ink().gamma_multiply(0.15),
         }
@@ -218,7 +208,7 @@ mod tests {
     use super::*;
     #[test]
     fn temas() {
-        for theme in [Theme::Black, Theme::White, Theme::Glass, Theme::Pink] {
+        for theme in [Theme::Black, Theme::White, Theme::Pink] {
             assert_eq!(Theme::parse(theme.name()), theme);
             assert_ne!(theme.bg(), theme.ink());
         }

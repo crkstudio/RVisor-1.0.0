@@ -14,7 +14,6 @@ const CACHE_BYTES: usize = 32 * 1024 * 1024;
 // Los demás cuadros de animación se reutilizan en cada vuelta.
 #[derive(Clone)]
 pub struct Ready {
-    pub bright: bool,
     pub thumb: Vec<u8>,
     pub meta: photo::Meta,
     pub first: egui::TextureHandle,
@@ -28,7 +27,6 @@ impl Ready {
         Ok(Self {
             meta: decoded.meta,
             thumb: hud::thumbnail(&first),
-            bright: crate::glass::bright(&first),
             first: ctx.load_texture("foto", first, egui::TextureOptions::LINEAR),
             delay,
             rest: frames.collect(),

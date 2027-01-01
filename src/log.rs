@@ -13,7 +13,6 @@ pub fn start(bench: bool, bus: Bus) -> Sender<String> {
         {
             bus.send(Event::Tint(t));
         }
-        bus.send(Event::GlassAllowed(glass::allowed()));
         let theme = dir.join("tema-ui.txt");
         if let Ok(name) = std::fs::read_to_string(&theme) {
             bus.send(Event::Theme(settings::Theme::parse(&name)));
@@ -23,12 +22,6 @@ pub fn start(bench: bool, bus: Bus) -> Sender<String> {
             bus.send(Event::Options(settings::Options::parse(&data)));
         }
         for msg in rx {
-            if msg == "vidrio?" || msg == "inicio?" || msg == "tema=Liquid Glass" {
-                bus.send(Event::GlassAllowed(glass::allowed()));
-                if msg == "vidrio?" {
-                    continue;
-                }
-            }
             if let Some(data) = msg.strip_prefix("controles=") {
                 if std::fs::write(&prefs, data).is_err() {
                     bus.send(Event::SettingsError("No se guardaron los controles".into()));

@@ -292,9 +292,6 @@ impl Player {
         );
         Ok(())
     }
-    pub fn texture(&self) -> Option<&wgpu::Texture> {
-        self.render.as_ref()?.texture()
-    }
     pub fn sender(&self) -> Sender<Action> {
         self.tx.clone()
     }

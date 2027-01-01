@@ -11,13 +11,9 @@
 Abrí una foto, recorré la carpeta con las flechas y reproducí videos en la misma ventana.<br>
 Convertí imágenes sin tocar los originales.
 
-**[Descargar instalador](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.16.1/Visor-1.16.1-x64.exe)** · **[Descargar ZIP portátil](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.16.1/Visor-1.16.1-portatil-x64.zip)**
-
-[Versión 1.16.1](https://github.com/crkstudio/RVisor-1.0.0/releases/tag/v1.16.1) · [Última versión](https://github.com/crkstudio/RVisor-1.0.0/releases/latest) · [Sumas SHA-256](https://github.com/crkstudio/RVisor-1.0.0/releases/download/v1.16.1/SHA256-1.16.1.txt) · [GPL-3.0-or-later](LICENSE)
+**[Descargar la última versión publicada](https://github.com/crkstudio/RVisor-1.0.0/releases/latest)** · [GPL-3.0-or-later](LICENSE)
 
 </div>
-
-![RVisor con el tema Liquid Glass y los controles de zoom sobre un paisaje de montaña](https://raw.githubusercontent.com/crkstudio/RVisor-1.0.0/main/docs/capturas/visor.webp)
 
 ## Primeros pasos
 
@@ -25,15 +21,11 @@ Convertí imágenes sin tocar los originales.
 - **Video** · Pausá con **Espacio**, avanzá cinco segundos con **Ctrl + →** y guardá un fotograma con **S**.
 - **Conversión** · Con **Ctrl + E** podés convertir una o varias imágenes a 17 formatos al 100 %, 50 % o 25 % del tamaño original.
 
-| Inicio y archivos recientes | Conversión de imágenes |
-|:---:|:---:|
-| [![Inicio de RVisor con accesos para abrir, descargar y convertir](https://raw.githubusercontent.com/crkstudio/RVisor-1.0.0/main/docs/capturas/inicio.webp)](https://raw.githubusercontent.com/crkstudio/RVisor-1.0.0/main/docs/capturas/inicio.webp) | [![Selector de formato y tamaño para guardar una copia](https://raw.githubusercontent.com/crkstudio/RVisor-1.0.0/main/docs/capturas/convertir.webp)](https://raw.githubusercontent.com/crkstudio/RVisor-1.0.0/main/docs/capturas/convertir.webp) |
-
 [Instalación](#instalación-y-uso) · [Formatos](#formatos) · [Atajos](#controles) · [Compilación](#compilar-desde-el-código-fuente) · [Informar un problema](https://github.com/crkstudio/RVisor-1.0.0/issues/new)
 
 ## Instalación y uso
 
-Ejecutá Visor-1.16.1-x64.exe. Se instala para tu usuario en %LOCALAPPDATA%\Programs\VisorRust y crea un acceso en Inicio. Al terminar podés abrir Configuración → Aplicaciones → Aplicaciones predeterminadas y elegir Visor para las extensiones que quieras. El instalador no establece valores UserChoice. Podés desinstalar desde Aplicaciones instaladas.
+Ejecutá Visor-1.17.0-x64.exe. Se instala para tu usuario en %LOCALAPPDATA%\Programs\VisorRust y crea un acceso en Inicio. Al terminar podés abrir Configuración → Aplicaciones → Aplicaciones predeterminadas y elegir Visor para las extensiones que quieras. El instalador no establece valores UserChoice. Podés desinstalar desde Aplicaciones instaladas.
 
 La edición portátil se usa extrayendo todo el ZIP a una carpeta y ejecutando visor.exe. Mantené las tres DLL al lado del ejecutable. Abrí una foto o video con Ctrl+O, arrastralo a la ventana o ejecutá visor.exe "C:\Fotos\vacaciones 1.jpg". Una segunda apertura reutiliza la ventana de la sesión. Ambas ediciones comparten volumen y registro. La desinstalación conserva las preferencias personales.
 
@@ -81,12 +73,6 @@ Abrí el conversor con **Ctrl + K** o **Ctrl + E**. Usá la imagen abierta o ele
 Podés guardar en PNG, JPG, WebP sin pérdida, BMP, TIFF, GIF, AVIF, ICO, TGA, QOI, FF (Farbfeld), EXR, HDR, PAM, PPM, PGM y PBM al 100 %, 50 % o 25 %. ICO se limita a 256 × 256 px. Para animaciones GIF o WebP elegí GIF, que se guarda en bucle. Los SVG se rasterizan sin cargar archivos externos.
 
 JPG ofrece tres calidades. JPG, HDR, PPM, PGM y PBM usan un fondo blanco para la transparencia. El conversor aplica la orientación EXIF e ignora el zoom y la rotación de vista. Parte de píxeles de 8 bits por canal, incluso para EXR y HDR. Omite metadatos y perfiles de color.
-
-## Liquid Glass en Windows
-
-Elegí **Configuración → Imagen y color → Estilo → Glass** y guardá los cambios. RVisor adapta el [shader HyperGlass de RustyFiles](https://github.com/gelenmedya/rustyfiles/blob/9f06a995022e3d4cdfbd04bc2d66f9fe2e4b2403/crates/rf-glass/src/glass.hlsl) a WGSL. La ventana usa el fondo acrílico de Windows. Los menús y las tarjetas son sólidos. El HUD sólo refracta las zonas donde hay una imagen o un video. El shader calcula la refracción del borde, dispersión, desenfoque y reflejos. Se usan superficies opacas si el sistema desactiva la transparencia o la GPU no admite el efecto. Véase [licencia MIT](licencias/RustyFiles.txt).
-
-Abrir al iniciar Windows es opcional y comienza desactivado. El interruptor registra la ruta del ejecutable para tu usuario. Si usás el ZIP portátil, desactivalo antes de mover o borrar la carpeta. En Windows, el botón de configuración abre Aplicaciones predeterminadas. Instalá Visor para que aparezca registrado y confirmá las extensiones en Configuración.
 
 ## Accesos del inicio
 
@@ -145,7 +131,6 @@ Para compilar el visor sin los decodificadores opcionales usá cargo build --rel
     cargo xtask prueba rutas
     cargo xtask prueba temas
     cargo xtask prueba hud
-    cargo xtask prueba glass
     cargo xtask clips
     cargo xtask prueba formatos
     cargo xtask prueba video

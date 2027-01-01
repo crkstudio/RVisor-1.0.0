@@ -503,7 +503,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 }
             }
         }
-        "hud" | "temas" | "glass" => {
+        "hud" | "temas" => {
             let files = photos(&profile.join("fotos"))?;
             let path = if args.len() > 2 {
                 PathBuf::from(&args[2]).canonicalize()?
@@ -511,9 +511,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 files[0].clone()
             };
             for theme in if mode == "temas" {
-                &["Negro", "Blanco", "Rosa", "Liquid Glass"][..]
-            } else if mode == "glass" {
-                &["Liquid Glass"][..]
+                &["Negro", "Blanco", "Rosa"][..]
             } else {
                 &["Negro"][..]
             } {
@@ -601,7 +599,7 @@ pub fn run(args: &[String]) -> Result<()> {
             }
         }
         _ => bail!(
-            "Pruebas: fotos, nuevos, rutas, formatos, video, instancia, alternar, apertura, frio, memoria, temas, hud, glass"
+            "Pruebas: fotos, nuevos, rutas, formatos, video, instancia, alternar, apertura, frio, memoria, temas, hud"
         ),
     }
     Ok(())

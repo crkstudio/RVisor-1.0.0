@@ -54,7 +54,7 @@ impl Render {
         }
         self.pixels = vec![];
     }
-    pub fn texture(&self) -> Option<&wgpu::Texture> {
+    fn texture(&self) -> Option<&wgpu::Texture> {
         self.target.as_ref().map(|(tex, _)| tex)
     }
     pub fn upload(

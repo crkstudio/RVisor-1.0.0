@@ -4,7 +4,6 @@ mod cache;
 mod convert;
 mod digest;
 mod download;
-mod glass;
 mod hud;
 mod instance;
 mod log;
@@ -41,7 +40,6 @@ enum Event {
     Downloaded(Result<Option<PathBuf>>),
     Update(update::Status),
     Checking,
-    GlassAllowed(bool),
     Tint(usize),
     Theme(settings::Theme),
     Startup(Option<bool>),
@@ -107,8 +105,8 @@ struct App {
     is_video: bool,
     loader: cache::Loader,
     logo: egui::TextureHandle,
-    glass: glass::Glass,
-    chrome: glass::Chrome,
+    hwnd: isize,
+    custom_frame: bool,
     hud: hud::Hud,
     settings: settings::Settings,
     scale: f32,
@@ -130,7 +128,6 @@ impl App {
             self.settings.convert.status.clear();
         }
         self.request += 1;
-        self.glass.reset();
         self.hud.reset();
         self.hud.show();
         self.measured = false;
@@ -234,7 +231,6 @@ impl App {
                 Event::Checking => self.settings.update.message = "Verificando la firma…".into(),
                 Event::Update(update::Status::Launched) => self.bus.1.send_viewport_cmd(Cmd::Close),
                 Event::Update(status) => self.settings.update.finish(status, &self.bus),
-                Event::GlassAllowed(enabled) => self.glass.solid = !enabled,
                 Event::Tint(t) => self.hud.tint = t % hud::COLORS.len(),
                 Event::Theme(t) => self.settings.theme = t,
                 Event::Startup(on) => {
@@ -264,7 +260,6 @@ impl App {
                             self.detail = None;
                             self.meta = f.meta.clone();
                             self.next = Instant::now() + f.delay;
-                            self.glass.bright = f.bright;
                             if vector_ready {
                                 self.measured = false;
                             } else {
@@ -387,10 +382,7 @@ impl App {
     }
     fn photo(&mut self, ui: &mut egui::Ui) -> Option<egui::Rect> {
         let base = self.base.as_ref()?;
-        let rect = hud::stage(
-            ui.max_rect(),
-            self.full || self.hud.hidden || self.settings.theme == settings::Theme::Glass,
-        );
+        let rect = hud::stage(ui.max_rect(), self.full || self.hud.hidden);
         // El zoom se expresa en píxeles de la imagen original, incluso durante la carga.
         let size = Vec2::new(self.meta.size[0] as f32, self.meta.size[1] as f32)
             / ui.ctx().pixels_per_point();
@@ -525,23 +517,12 @@ fn turn(v: Vec2, n: u32) -> Vec2 {
 }
 impl eframe::App for App {
     fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
-        self.chrome
-            .background(self.settings.theme.bg())
-            .to_normalized_gamma_f32()
+        self.settings.theme.bg().to_normalized_gamma_f32()
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         if ui.input(|i| i.modifiers.alt && i.key_pressed(Key::F4)) {
             ui.ctx().send_viewport_cmd(Cmd::Close);
-        }
-        if self.settings.theme == settings::Theme::Glass
-            && ui.input(|i| {
-                i.events
-                    .iter()
-                    .any(|e| matches!(e, egui::Event::WindowFocused(true)))
-            })
-        {
-            let _ = self.log.send("vidrio?".into());
         }
         if self.loader.monitor(ui)
             && !self.is_video
@@ -573,83 +554,39 @@ impl eframe::App for App {
                 settings::Theme::Black
             };
         }
-        let theme = self.settings.theme;
         let home = !self.settings.open && (self.path.is_none() || !self.error.is_empty());
-        let glass = theme == settings::Theme::Glass;
-        self.chrome
-            .sync(ui, home || glass, glass && !self.glass.solid);
-        let media = !home && !self.settings.open;
+        if self.custom_frame != home {
+            self.custom_frame = home;
+            ui.ctx().send_viewport_cmd(Cmd::Decorations(!home));
+            ui.ctx().request_repaint();
+        }
         let mut media_frame = None;
-        let mut rotation = self.rotation;
-        if !media {
-            self.glass.bright = false;
-        } else if self.is_video {
-            rotation = (rotation + self.video.state.rotation) % 4;
-            media_frame = self.video.draw(
-                ui,
-                self.settings.options,
-                self.downloads.open || self.hud.has_menu(),
-                self.full || self.hud.hidden || glass,
-                rotation,
-            );
-        } else {
-            media_frame = self.photo(ui);
-            self.glass.bright = self.base.as_ref().is_some_and(|f| f.bright);
-        }
-
-        let alpha = if self.settings.open
-            || self.path.is_none()
-            || self.hud.blocked()
-            || !self.error.is_empty()
-        {
-            1.
-        } else {
-            self.hud.opacity(ui, self.settings.options.seconds())
-        };
-        let mut glass_updated = false;
-        if media
-            && glass
-            && !self.glass.solid
-            && alpha > 0.
-            && !self.hud.hidden
-            && !self.downloads.open
-            && let Some(gpu) = frame.wgpu_render_state()
-            && let Some(rect) = media_frame
-        {
-            if self.is_video {
-                if let Some(texture) = self.video.texture() {
-                    self.glass.update(ui, gpu, texture, rect, rotation, false);
-                    glass_updated = true;
-                }
-            } else if let Some(texture) = self.svg.as_ref().and_then(|svg| svg.texture()) {
-                self.glass.update(ui, gpu, texture, rect, 0, false);
-                glass_updated = true;
-            } else if let Some(tex) = self.photo_texture() {
-                let renderer = gpu.renderer.read();
-                if let Some(texture) = renderer.texture(&tex.id()).and_then(|t| t.texture.as_ref())
-                {
-                    self.glass
-                        .update(ui, gpu, texture, rect, self.rotation, self.hud.flip);
-                    glass_updated = true;
-                } else {
-                    // egui sube las imágenes nuevas después del primer pase.
-                    ui.ctx().request_repaint();
-                }
-            }
-        }
-        if !glass_updated {
-            self.glass.layer = None;
-        }
         if self.settings.open {
             self.menu(ui);
         } else {
             if home {
                 self.welcome(ui);
             } else {
+                media_frame = if self.is_video {
+                    self.video.draw(
+                        ui,
+                        self.settings.options,
+                        self.downloads.open || self.hud.has_menu(),
+                        self.full || self.hud.hidden,
+                        (self.rotation + self.video.state.rotation) % 4,
+                    )
+                } else {
+                    self.photo(ui)
+                };
+                let alpha = if self.hud.blocked() {
+                    1.
+                } else {
+                    self.hud.opacity(ui, self.settings.options.seconds())
+                };
                 self.overlay(ui, alpha);
             }
             if self.downloads.open {
-                self.downloads.show(ui, theme, &self.bus);
+                self.downloads.show(ui, self.settings.theme, &self.bus);
             }
         }
         self.hud.flush_history(Some(ui.ctx()));
@@ -663,11 +600,27 @@ impl eframe::App for App {
         }
     }
     fn on_exit(&mut self) {
-        self.chrome.hide();
+        if self.hwnd != 0 {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
+            unsafe { ShowWindow(self.hwnd as _, SW_HIDE) };
+        }
         self.hud.flush_history(None);
         self.video.shutdown();
     }
 }
+fn window_handle(cc: &eframe::CreationContext<'_>) -> isize {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::Graphics::Dwm::*;
+    let Ok(RawWindowHandle::Win32(window)) = cc.window_handle().map(|h| h.as_raw()) else {
+        return 0;
+    };
+    let hwnd = window.hwnd.get();
+    for attr in [DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_USE_IMMERSIVE_DARK_MODE] {
+        unsafe { DwmSetWindowAttribute(hwnd as _, attr as u32, std::ptr::from_ref(&1i32).cast(), 4) };
+    }
+    hwnd
+}
+
 fn run() -> Result<()> {
     let start = Instant::now();
     unsafe {
@@ -693,7 +646,6 @@ fn run() -> Result<()> {
                 width: 64,
                 height: 64,
             })
-            .with_transparent(true)
             .with_decorations(path.is_some())
             .with_inner_size([960., 600.])
             .with_min_inner_size([360., 220.])
@@ -703,12 +655,6 @@ fn run() -> Result<()> {
     options.wgpu_options.surface = eframe::egui_wgpu::SurfaceConfig::LOW_LATENCY;
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
         use std::sync::Arc;
-        setup
-            .instance_descriptor
-            .backend_options
-            .dx12
-            .presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
-        // Preferir composición nativa sin forzar un adaptador por software sobre otra GPU.
         setup.native_adapter_selector = Some(Arc::new(|adapters, surface| {
             adapters
                 .iter()
@@ -754,12 +700,8 @@ fn run() -> Result<()> {
                     ),
                     egui::TextureOptions::LINEAR,
                 ),
-                glass: glass::Glass::default(),
-                chrome: glass::Chrome::new(
-                    cc,
-                    path.is_none(),
-                    gpu.adapter.get_info().backend == wgpu::Backend::Dx12,
-                ),
+                hwnd: window_handle(cc),
+                custom_frame: path.is_none(),
                 hud: hud::Hud::new(),
                 settings: Default::default(),
                 scale: 1.,

@@ -208,7 +208,7 @@ fn resize_window(ui: &Ui, r: Rect) {
     }
 }
 
-pub fn caption(ui: &Ui, r: Rect, ink: Color, start: f32, drag_end: f32) {
+fn caption(ui: &Ui, r: Rect, ink: Color, start: f32, drag_end: f32) {
     let maximized = ui.input(|i| i.viewport().maximized.unwrap_or(false));
     let drag = ui.interact(
         Rect::from_min_max(
@@ -405,6 +405,11 @@ impl Hud {
         }
     }
 }
+fn floating(ui: &Ui, r: Rect, theme: settings::Theme) {
+    shadow(ui, r, 12);
+    ui.painter().rect_filled(r, 12, theme.surface());
+}
+
 impl App {
     pub fn remember(&mut self, thumb: Vec<u8>) {
         let Some(path) = self.path.clone() else {
@@ -457,7 +462,6 @@ impl App {
         self.loader.clear(self.request);
         self.svg = None;
         self.meta = Default::default();
-        self.glass.reset();
         self.scan_pending = false;
         self.path = None;
         self.is_video = false;
@@ -476,25 +480,6 @@ impl App {
         self.settings.open = true;
         self.settings.error.clear();
         let _ = self.log.send("inicio?".into());
-    }
-    fn surface(&mut self, ui: &Ui, r: Rect, radius: f32, col: Color, opacity: f32) {
-        if let Some(layer) = &mut self.glass.layer {
-            ui.painter().add(layer.shape(r, radius, opacity));
-        } else {
-            ui.painter().rect_filled(r, radius, col);
-        }
-    }
-    fn floating(&self, ui: &Ui, r: Rect, col: Color) {
-        shadow(ui, r, 12);
-        ui.painter().rect_filled(r, 12, col);
-        if self.settings.theme == settings::Theme::Glass {
-            ui.painter().rect_stroke(
-                r,
-                12,
-                Stroke::new(1., self.settings.theme.edge()),
-                egui::StrokeKind::Inside,
-            );
-        }
     }
     pub fn welcome(&mut self, ui: &Ui) {
         let r = ui.max_rect();
@@ -724,7 +709,8 @@ impl App {
                     );
                     let res = click(ui, b, &format!("recent{i}"))
                         .on_hover_text(path.display().to_string());
-                    p.rect_filled(b, 8, if res.hovered() { t.high() } else { t.low() });
+                    let fill = if res.hovered() { t.high() } else { t.low() };
+                    p.rect_filled(b, 8, fill);
                     let thumb = box_at(b.left() + 32., b.center().y, 48., 36.);
                     if self.hud.previews.len() <= i {
                         self.hud.previews.push((data.len() == 64 * 48 * 4).then(|| {
@@ -903,18 +889,7 @@ impl App {
         false
     }
     pub fn overlay(&mut self, ui: &mut Ui, alpha: f32) {
-        let custom = self.settings.theme == settings::Theme::Glass && !self.full;
         if self.hud.hidden || alpha <= 0. {
-            if custom {
-                let r = ui.max_rect();
-                if ui.input(|i| i.pointer.hover_pos().is_some_and(|p| p.y < 52.)) {
-                    let b = Rect::from_min_size(r.min, vec2(r.width(), 52.));
-                    ui.painter().rect_filled(b, 0, self.settings.theme.low());
-                    caption(ui, r, self.settings.theme.ink(), 5., r.right() - 138.);
-                } else if !ui.input(|i| i.viewport().maximized.unwrap_or(false)) {
-                    resize_window(ui, r);
-                }
-            }
             if self.is_video && alpha <= 0. {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::None);
             }
@@ -924,8 +899,8 @@ impl App {
         let t = self.settings.theme;
         let ink = t.ink();
         let muted = t.muted();
-        let w = r.width() - if custom { 138. } else { 0. };
-        let x = r.left() + w;
+        let w = r.width();
+        let x = r.right();
         let small = w < 720.;
         let [mw, mh] = if self.is_video {
             self.video.state.size
@@ -955,13 +930,7 @@ impl App {
                 ui.set_opacity(alpha);
             }
             let p = ui.painter().clone();
-            self.surface(
-                ui,
-                Rect::from_min_size(r.min, vec2(r.width(), 56.)),
-                0.,
-                t.low(),
-                alpha,
-            );
+            p.rect_filled(Rect::from_min_size(r.min, vec2(r.width(), 56.)), 0., t.low());
             let brand = box_at(61., 28., 88., 30.);
             let b = click(ui, brand, "Menú");
             if b.hovered() || menu.is_some() {
@@ -986,10 +955,6 @@ impl App {
             } else {
                 0.
             };
-            if custom {
-                caption(ui, r, ink, 108., if w < 272. { x - 92. } else { end });
-                p.vline(x, 17.0..=37.0, Stroke::new(1., t.edge()));
-            }
             let tw = (end - 132. - dw).max(0.).min(
                 p.layout_no_wrap(name.clone(), FontId::proportional(13.), ink)
                     .size()
@@ -1118,7 +1083,7 @@ impl App {
                 ] {
                     let b = box_at(cx, r.center().y - 12., 40., 40.);
                     shadow(ui, b, 8);
-                    self.surface(ui, b, 8., t.surface(), alpha);
+                    p.rect_filled(b, 8., t.surface());
                     if idx.is_some_and(|i| i.wrapping_add_signed(dir) < self.folder.len()) {
                         if self.tool(ui, b, ic, tip, false) {
                             self.navigate(dir);
@@ -1129,10 +1094,10 @@ impl App {
                     }
                 }
             }
-            self.dock(ui, r, alpha);
+            self.dock(ui, r);
             if self.hud.info {
                 let b = Rect::from_min_size(pos2(r.right() - 316., 68.), vec2(300., 158.));
-                self.floating(ui, b, t.surface());
+                floating(ui, b, t);
                 bold(
                     ui,
                     b.min + vec2(16., 22.),
@@ -1188,11 +1153,11 @@ impl App {
             && at.elapsed() < Duration::from_secs(2)
         {
             let b = box_at(r.center().x, 86., 296., 36.);
-            self.floating(ui, b, t.surface());
+            floating(ui, b, t);
             clipped(ui, b.shrink2(vec2(14., 0.)), msg, ink);
         }
     }
-    fn dock(&mut self, ui: &Ui, r: Rect, alpha: f32) {
+    fn dock(&mut self, ui: &Ui, r: Rect) {
         let t = self.settings.theme;
         let p = ui.painter();
         let video = self.is_video;
@@ -1205,11 +1170,7 @@ impl App {
         });
         let y = r.bottom() - if hints { 74. } else { 41. };
         let b = box_at(r.center().x, y, width, 60.);
-        if let Some(layer) = &mut self.glass.layer {
-            p.add(layer.shape(b, 16., alpha));
-        } else {
-            self.floating(ui, b, t.surface());
-        }
+        floating(ui, b, t);
         let left = b.left();
         let right = b.right();
         let button = |x, w| box_at(x, y, w, 36.);
@@ -1489,7 +1450,7 @@ impl App {
                     212.,
                     46.,
                 );
-                self.floating(ui, b, t.surface());
+                floating(ui, b, t);
                 if self.tool(
                     ui,
                     box_at(b.left() + 22., b.center().y, 34., 32.),
@@ -1527,7 +1488,7 @@ impl App {
             origin.clamp(r.min + vec2(4., 4.), r.max - size - vec2(4., 4.)),
             size,
         );
-        self.floating(ui, b, t.surface());
+        floating(ui, b, t);
         if outside(ui, b) {
             self.hud.menu = None;
             return;

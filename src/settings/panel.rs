@@ -47,8 +47,9 @@ impl Options {
         let [a, r, d, z, k, v, ref extra @ ..] = v[..] else {
             return Self::default();
         };
-        if !matches!(extra.len(), 0 | 3)
-            || extra.iter().any(|v| *v > 1)
+        // La versión 1.16.2 añadía seis valores de apariencia después de los controles.
+        if !matches!(extra.len(), 0 | 3 | 9)
+            || extra.iter().take(3).any(|v| *v > 1)
             || a > 1
             || r > 1
             || d > 3
@@ -151,17 +152,12 @@ impl Body<'_> {
         } else {
             self.t.muted()
         };
-        let face = if self.t == Theme::Glass && !primary {
-            if hot { self.t.high() } else { self.t.low() }
-        } else {
-            fill
-        };
         let face_rect = if enabled && res.is_pointer_button_down_on() {
             r.shrink(1.)
         } else {
             r
         };
-        self.ui.painter().rect_filled(face_rect, 9., face);
+        self.ui.painter().rect_filled(face_rect, 9., fill);
         self.ui.painter().text(
             r.center(),
             egui::Align2::CENTER_CENTER,
@@ -264,14 +260,7 @@ impl App {
         let v = ui.max_rect();
         let p = ui.painter();
         let top = Rect::from_min_size(v.min, vec2(v.width(), 48.));
-        let custom = t == Theme::Glass && !self.full;
-        let cap = if custom { 138. } else { 0. };
-        if custom {
-            hud::caption(ui, v, t.ink(), 152., v.right() - cap);
-        }
-        if t != Theme::Glass {
-            p.rect_filled(top, 0, t.low());
-        }
+        p.rect_filled(top, 0, t.low());
         let b = Rect::from_min_size(v.min + vec2(20., 10.), vec2(128., 28.));
         let res = button(ui, "volver", b);
         p.rect_filled(b, 8, if res.hovered() { t.surface() } else { t.high() });
@@ -290,13 +279,13 @@ impl App {
             t.ink(),
         );
         back |= res.clicked();
-        if v.width() - cap > 300. {
+        if v.width() > 300. {
             text(ui, v.min + vec2(161., 24.), "/", 14., t.muted());
             text(ui, v.min + vec2(180., 24.), "Configuración", 15., t.ink());
         }
-        if v.width() - cap > 470. {
+        if v.width() > 470. {
             p.text(
-                top.right_center() - vec2(20. + cap, 0.),
+                top.right_center() - vec2(20., 0.),
                 egui::Align2::RIGHT_CENTER,
                 concat!("RVisor  v", env!("CARGO_PKG_VERSION")),
                 egui::FontId::monospace(12.),
@@ -321,9 +310,7 @@ impl App {
                 },
             );
             let p = ui.painter();
-            if t != Theme::Glass {
-                p.rect_filled(rail, 12, t.low());
-            }
+            p.rect_filled(rail, 12, t.low());
             for (index, i) in [0, 1, 5, 6, 2, 3, 4].into_iter().enumerate() {
                 let bw = if wide { side - 16. } else { (width - 16.) / 7. };
                 let b = Rect::from_min_size(
@@ -343,13 +330,6 @@ impl App {
                 let active = self.settings.tab == i;
                 if active || res.hovered() {
                     p.rect_filled(b, 8, t.high());
-                }
-                if active && wide && t == Theme::Glass {
-                    p.rect_filled(
-                        Rect::from_center_size(b.left_center() + vec2(2., 0.), vec2(3., 16.)),
-                        2,
-                        t.accent(draft.2),
-                    );
                 }
                 hud::glyph(
                     ui,
@@ -387,14 +367,6 @@ impl App {
             let card =
                 Rect::from_min_size(origin + vec2(side + gap, top), vec2(width - side - gap, h));
             p.rect_filled(card, 14, t.surface());
-            if t == Theme::Glass {
-                p.rect_stroke(
-                    card,
-                    14,
-                    Stroke::new(1., t.edge()),
-                    egui::StrokeKind::Inside,
-                );
-            }
             let pad = if card.width() < 440. { 14. } else { 24. };
             let b = Body {
                 ui,
@@ -567,15 +539,11 @@ impl App {
                             p.circle_stroke(center, 14., Stroke::new(1.5, t.ink()));
                         }
                     }
-                    let mut idx = match draft.1 {
-                        Theme::Glass => 1,
-                        Theme::Pink => 2,
-                        _ => 0,
-                    };
+                    let mut idx = usize::from(draft.1 == Theme::Pink);
                     let old = idx;
-                    b.row(320., "Estilo", &["Base", "Glass", "Rosa"], &mut idx);
+                    b.row(320., "Estilo", &["Base", "Rosa"], &mut idx);
                     if idx != old {
-                        draft.1 = [Theme::Black, Theme::Glass, Theme::Pink][idx];
+                        draft.1 = [Theme::Black, Theme::Pink][idx];
                         o.system = false;
                     }
                 }
@@ -887,5 +855,9 @@ mod tests {
         assert_eq!(Options::parse(o.save().trim_start_matches("controles=")), o);
         assert_eq!(Options::parse("1 1 9 1 1 1"), Options::default());
         assert!(Options::parse("1 1 2 1 1 1").confirm);
+        assert_eq!(
+            Options::parse("1 1 2 1 1 1 0 1 0 1 82 52 50 67 62"),
+            Options::parse("1 1 2 1 1 1 0 1 0")
+        );
     }
 }
