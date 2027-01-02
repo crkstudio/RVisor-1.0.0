@@ -123,14 +123,8 @@ impl App {
             self.error = e.to_string();
             return;
         }
-        if self.display.gpu.is_none() {
-            match self.display.start(&self.bus.1) {
-                Ok(gpu) => self.loader.start(gpu),
-                Err(e) => {
-                    self.error = e.to_string();
-                    return;
-                }
-            }
+        if !self.loader.active() {
+            self.display.start(self.loader.start());
         }
         if !self.settings.convert.busy {
             self.settings.convert.sources.clear();
@@ -530,8 +524,11 @@ impl App {
         if ui.input(|i| i.modifiers.alt && i.key_pressed(Key::F4)) {
             ui.ctx().send_viewport_cmd(Cmd::Close);
         }
+        if let Err(e) = self.display.finish(&mut self.video) {
+            let _ = self.log.send(format!("Sin aceleración gráfica: {e}"));
+        }
         if self.loader.monitor(ui)
-            && self.display.gpu.is_some()
+            && self.loader.active()
             && !self.is_video
             && let Some(path) = self.path.clone()
             && args::extension(&path) != "svg"
@@ -572,7 +569,7 @@ impl App {
             self.menu(ui);
         } else {
             if home {
-                if self.display.gpu.is_some() {
+                if self.loader.active() {
                     self.release_media();
                 }
                 self.welcome(ui);

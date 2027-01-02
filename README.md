@@ -25,7 +25,7 @@ Convert images while keeping the originals intact.
 
 ## Installation and usage
 
-Run `Visor-2.0.0-x64.exe` to install RVisor for your account in `%LOCALAPPDATA%\Programs\VisorRust` and add a Start menu shortcut. To associate file types with Visor, open **Settings → Apps → Default apps** in Windows. The installer leaves `UserChoice` values unchanged. You can uninstall Visor from **Installed apps**.
+Run `Visor-2.1.0-x64.exe` to install RVisor for your account in `%LOCALAPPDATA%\Programs\VisorRust` and add a Start menu shortcut. To associate file types with Visor, open **Settings → Apps → Default apps** in Windows. The installer leaves `UserChoice` values unchanged. You can uninstall Visor from **Installed apps**.
 
 For the portable edition, extract the entire ZIP into a folder and run `visor.exe`. Keep all three DLLs next to the executable. Open a photo or video with **Ctrl + O**, drag it into the window, or run `visor.exe "C:\Photos\vacation 1.jpg"`. Opening another file reuses the same window in your session. Both editions share the volume setting and log. Uninstalling preserves your preferences.
 
@@ -107,7 +107,7 @@ RVisor preloads up to two nearby JPG, JPEG, BMP or QOI images. The cache holds u
 
 When you zoom in, RVisor immediately displays the available texture. It rereads the file when the zoom level requires more pixels than the texture contains. Detail is limited by the GPU. Fitting the image to the window or navigating away releases the detail texture. Zoom percentages refer to the original dimensions. The JPEG decoder can produce reduced previews directly. Other files may temporarily require a full raster in RAM. For still images, RVisor releases the pixels from RAM after transfer. Animated GIF and WebP files retain extra frames for looping.
 
-RVisor draws the home screen on the CPU. Opening a file starts wgpu, which draws the media and controls on a shared surface. When you launch RVisor with a photo, it decodes the image while wgpu starts. For video, libmpv renders RGB frames in memory and RVisor uploads them to a texture. This step uses CPU time and can affect playback at high resolutions.
+RVisor draws the home screen and the first frame on the CPU, then prepares wgpu in the background to draw the media and controls. When you launch RVisor with a photo, it decodes the image while creating the window. For faster startup, libmpv decodes H.264 on the CPU. This can increase CPU use for high-resolution videos. It tries hardware decoding for formats such as HEVC, VP9 and AV1.
 
 Returning home closes the video session, clears the cache and releases the graphics surface. After a second at home with no active tasks, RVisor asks Windows once to trim the working set. Some memory stays committed and may become resident again when accessed. Opening another file from the home screen starts the graphics engine again.
 

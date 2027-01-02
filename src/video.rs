@@ -63,7 +63,7 @@ fn run(m: Arc<Mpv>, bus: Bus, rx: Receiver<Action>) {
         let idle = prev.paused && last_action.elapsed() >= Duration::from_millis(300);
         let action = if active {
             let wait = if first {
-                Duration::from_millis(30)
+                Duration::from_millis(4)
             } else if idle {
                 Duration::from_secs(1)
             } else {
@@ -161,8 +161,10 @@ fn run(m: Arc<Mpv>, bus: Bus, rx: Receiver<Action>) {
             None if !active => break,
             None => {}
         }
+        let mut configured = false;
         while let Some(event) = m.wait_event(0.0) {
             match event {
+                Ok(MpvEvent::VideoReconfig) if active && first => configured = true,
                 Ok(MpvEvent::PlaybackRestart) if active && first => {
                     first = false;
                     let prop = |k| m.get_property::<String>(k).unwrap_or_default();
@@ -190,7 +192,11 @@ fn run(m: Arc<Mpv>, bus: Bus, rx: Receiver<Action>) {
         {
             saved_volume = volume;
         }
-        if active && !first && (idle || last.elapsed() >= Duration::from_millis(100)) {
+        if active
+            && (configured
+                || (!first
+                    && (prev.size[0] == 0 || idle || last.elapsed() >= Duration::from_millis(100))))
+        {
             last = Instant::now();
             let yes = |k| m.get_property::<String>(k).is_ok_and(|s| s == "yes");
             let val = |k| m.get_property::<f64>(k).unwrap_or_default().max(0.);
@@ -267,7 +273,12 @@ impl Player {
                 ("sub-auto", "no"),
                 ("audio-file-auto", "no"),
                 ("ytdl", "no"),
+                // H.264 arranca sin esperar a que se cree otro dispositivo D3D11.
                 ("hwdec", "auto-safe"),
+                (
+                    "hwdec-codecs",
+                    "hevc,vp9,av1,mpeg2video,vc1,vp8,mpeg4,prores",
+                ),
                 ("keep-open", "yes"),
                 ("vo", "libmpv"),
                 ("video-rotate", "no"),
@@ -281,18 +292,18 @@ impl Player {
         })?);
         Ok(mpv)
     }
-    pub fn attach(&mut self, result: Result<Arc<Mpv>>, gpu: Option<egui_wgpu::RenderState>) -> Result<()> {
+    pub fn attach(
+        &mut self,
+        result: Result<Arc<Mpv>>,
+        gpu: Option<egui_wgpu::RenderState>,
+    ) -> Result<()> {
         self.starting = false;
         // Volver al inicio durante la carga descarta la cola de ese video.
         let Some(rx) = self.rx.take() else {
             return Ok(());
         };
         let mpv = result?;
-        let render = render::Render::new(
-            gpu.context("Falta wgpu")?,
-            self.bus.1.clone(),
-            mpv.clone(),
-        )?;
+        let render = render::Render::new(gpu, self.bus.1.clone(), mpv.clone())?;
         let bus = self.bus.clone();
         self.worker = Some(
             thread::Builder::new()
@@ -301,6 +312,11 @@ impl Player {
         );
         self.render = Some(render);
         Ok(())
+    }
+    pub fn accelerate(&mut self, gpu: egui_wgpu::RenderState) {
+        if let Some(render) = &mut self.render {
+            render.accelerate(gpu);
+        }
     }
     pub fn sender(&self) -> Sender<Action> {
         self.tx.clone()

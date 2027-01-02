@@ -29,7 +29,10 @@ pub struct Display {
     hwnd: isize,
     input: egui_winit::State,
     info: egui::ViewportInfo,
-    pub gpu: Option<Painter>,
+    gpu: Option<Painter>,
+    pending: Option<Receiver<Result<Painter>>>,
+    device: Option<Sender<RenderState>>,
+    uploads: egui::TexturesDelta,
     cpu: Renderer,
     pixels: Vec<[u8; 4]>,
     sync_fonts: bool,
@@ -91,6 +94,9 @@ impl Display {
                 input,
                 info,
                 gpu: None,
+                pending: None,
+                device: None,
+                uploads: Default::default(),
                 cpu: Renderer::new(ColorFieldOrder::Bgra),
                 pixels: Vec::new(),
                 sync_fonts: false,
@@ -100,64 +106,93 @@ impl Display {
         ))
     }
 
-    pub fn start(&mut self, ctx: &Context) -> Result<RenderState> {
+    pub fn start(&mut self, device: Sender<RenderState>) {
         self.release_at = None;
-        let painter = if wgpu::Backends::from_env().is_some() {
-            self.painter(ctx, false)?
-        } else {
-            // No cargar también el controlador Vulkan si DX12 funciona.
-            self.painter(ctx, true)
-                .or_else(|_| self.painter(ctx, false))?
+        self.device = Some(device);
+    }
+
+    fn prepare(&mut self, ctx: &Context) {
+        if self.device.is_none() || self.pending.is_some() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.pending = Some(rx);
+        let ctx = ctx.clone();
+        thread::spawn(move || {
+            let painter = if wgpu::Backends::from_env().is_some() {
+                Self::painter(&ctx, false)
+            } else {
+                Self::painter(&ctx, true).or_else(|_| Self::painter(&ctx, false))
+            };
+            if tx.send(painter).is_ok() {
+                ctx.request_repaint();
+            }
+        });
+    }
+
+    pub fn finish(&mut self, video: &mut video::Player) -> Result<()> {
+        let Some(rx) = &self.pending else {
+            return Ok(());
         };
+        let result = match rx.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return Ok(()),
+            Err(_) => Err(anyhow::anyhow!("Se interrumpió el inicio de wgpu")),
+        };
+        self.pending = None;
+        let Some(device) = self.device.take() else {
+            return Ok(());
+        };
+        let mut painter = result?;
+        // Solo el hilo de la ventana puede obtener el HWND de winit.
+        pollster::block_on(painter.set_window(ROOT, Some(self.window.clone())))?;
         let state = painter.render_state().context("Falta wgpu")?;
+        video.accelerate(state.clone());
+        let _ = device.send(state);
         self.gpu = Some(painter);
         self.cpu = Renderer::new(ColorFieldOrder::Bgra);
         self.pixels = Vec::new();
         self.sync_fonts = true;
-        Ok(state)
+        Ok(())
     }
 
-    fn painter(&self, ctx: &Context, hardware_dx12: bool) -> Result<Painter> {
+    fn painter(ctx: &Context, hardware_dx12: bool) -> Result<Painter> {
         let mut config =
             WgpuConfiguration::default().with_surface_config(SurfaceConfig::LOW_LATENCY);
         if let WgpuSetup::CreateNew(setup) = &mut config.wgpu_setup {
             if hardware_dx12 {
                 setup.instance_descriptor.backends = wgpu::Backends::DX12;
             }
-            // Una superficie de composición deja disponible el HWND para GDI al soltarla.
             setup
                 .instance_descriptor
                 .backend_options
                 .dx12
                 .presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
-            setup.native_adapter_selector = Some(Arc::new(move |adapters, surface| {
-                adapters
-                    .iter()
-                    .filter(|a| !hardware_dx12 || a.get_info().device_type != wgpu::DeviceType::Cpu)
-                    .filter(|a| surface.is_none_or(|s| a.is_surface_supported(s)))
-                    .min_by_key(|a| {
-                        let info = a.get_info();
-                        (
-                            info.device_type == wgpu::DeviceType::Cpu,
-                            info.backend != wgpu::Backend::Dx12,
-                            info.device_type != wgpu::DeviceType::IntegratedGpu,
-                        )
-                    })
-                    .cloned()
-                    .ok_or_else(|| "No hay una GPU compatible".to_owned())
-            }));
-            let descriptor = setup.device_descriptor.clone();
-            setup.device_descriptor = Arc::new(move |adapter| {
-                let mut device = descriptor(adapter);
-                device.memory_hints = wgpu::MemoryHints::MemoryUsage;
-                device.required_limits.max_non_sampler_bindings = 65_536;
-                device
-            });
         }
-        let mut painter =
-            pollster::block_on(Painter::new(ctx.clone(), config, false, Default::default()));
-        pollster::block_on(painter.set_window(ROOT, Some(self.window.clone())))?;
-        Ok(painter)
+        let instance = pollster::block_on(config.wgpu_setup.new_instance());
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::LowPower,
+            ..Default::default()
+        }))?;
+        if hardware_dx12 && adapter.get_info().device_type == wgpu::DeviceType::Cpu {
+            anyhow::bail!("Sin aceleración DX12");
+        }
+        let mut desc = wgpu::DeviceDescriptor::default();
+        desc.memory_hints = wgpu::MemoryHints::MemoryUsage;
+        desc.required_limits.max_non_sampler_bindings = 65_536;
+        let (device, queue) = pollster::block_on(adapter.request_device(&desc))?;
+        config.wgpu_setup = WgpuSetup::Existing(egui_wgpu::WgpuSetupExisting {
+            instance,
+            adapter,
+            device,
+            queue,
+        });
+        Ok(pollster::block_on(Painter::new(
+            ctx.clone(),
+            config,
+            false,
+            Default::default(),
+        )))
     }
 
     pub fn render_state(&self) -> Option<RenderState> {
@@ -165,7 +200,11 @@ impl Display {
     }
 
     pub fn home(&mut self) {
+        self.pending = None;
+        self.device = None;
+        self.uploads.clear();
         self.gpu = None;
+        self.cpu = Renderer::new(ColorFieldOrder::Bgra);
         self.sync_fonts = true;
         self.window.request_redraw();
         self.release_at = Some(Instant::now() + std::time::Duration::from_secs(1));
@@ -187,6 +226,15 @@ impl Display {
 
     fn paint(&mut self, ctx: &Context, mut out: egui::FullOutput, bg: egui::Color32) {
         let size = self.window.inner_size();
+        // Hasta el primer cuadro de GPU compartimos las imágenes (Arc) con el pintor de CPU.
+        if self.device.is_some() {
+            self.uploads.append(out.textures_delta.clone());
+        } else if self.gpu.is_none() {
+            self.uploads.clear();
+        } else if !self.uploads.is_empty() {
+            self.uploads.append(std::mem::take(&mut out.textures_delta));
+            out.textures_delta = std::mem::take(&mut self.uploads);
+        }
         if std::mem::take(&mut self.sync_fonts) {
             // egui normalmente sólo envía los glifos nuevos.
             out.textures_delta.push(
@@ -254,6 +302,12 @@ impl Display {
     }
 }
 
+impl Drop for Display {
+    fn drop(&mut self) {
+        self.uploads.clear();
+    }
+}
+
 impl App {
     fn redraw(&mut self, events: &ActiveEventLoop) {
         let ctx = self.bus.1.clone();
@@ -302,6 +356,9 @@ impl App {
             d.next = Instant::now().checked_add(view.repaint_delay);
         }
         d.paint(&ctx, out, self.settings.theme.bg());
+        if self.base.is_some() || self.video.state.display[0] > 0 {
+            d.prepare(&ctx);
+        }
     }
 }
 

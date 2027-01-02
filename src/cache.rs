@@ -96,7 +96,7 @@ enum Job {
     Clear,
 }
 
-// La primera foto se procesa mientras Windows y eframe crean la ventana.
+// La primera foto se procesa mientras Windows y winit crean la ventana.
 // El receptor se consume exclusivamente en el hilo de carga, nunca en la UI.
 enum FirstFrame {
     Video,
@@ -208,8 +208,13 @@ impl Loader {
         }
     }
 
-    pub fn start(&mut self, gpu: egui_wgpu::RenderState) {
+    pub fn active(&self) -> bool {
+        self.tx.is_some()
+    }
+
+    pub fn start(&mut self) -> Sender<egui_wgpu::RenderState> {
         let (tx, rx) = mpsc::channel();
+        let (device, gpu) = mpsc::channel();
         let bus = self.bus.clone();
         self.tx = Some(tx);
         let max = self.max;
@@ -377,21 +382,29 @@ impl Loader {
                         if engine.is_none() {
                             let tree = photo.meta.vector.as_ref().unwrap();
                             let bounds = [screen[0].min(1280), screen[1].min(960)];
+                            let mut preview = photo.clone();
+                            preview.meta.vector = None;
+                            preview.meta.preview = true;
                             if let Ok(Ok(image)) = std::panic::catch_unwind(
                                 std::panic::AssertUnwindSafe(|| photo::SvgView::fit(tree, bounds)),
-                            ) && valid() {
-                                let mut preview = photo.clone();
-                                preview.meta.vector = None;
-                                preview.meta.preview = true;
+                            ) {
                                 preview.first = bus.1.load_texture("Vista SVG", image, egui::TextureOptions::LINEAR);
+                            }
+                            if valid() {
                                 bus.send(Event::Photo(id, Ok(preview), None));
                             }
                         }
                         if valid() {
-                            let tx = vector_tx.get_or_insert_with(|| {
-                                vectors(bus.clone(), gpu.clone(), current.clone())
-                            });
-                            if tx.send((id, photo, engine.take())).is_err() {
+                            if vector_tx.is_none() {
+                                let Ok(state) = gpu.recv() else {
+                                    bus.send(Event::Photo(id, Err(anyhow::anyhow!("No hay GPU disponible para SVG")), None));
+                                    continue;
+                                };
+                                vector_tx = Some(vectors(bus.clone(), state, current.clone()));
+                            }
+                            if let Some(tx) = &vector_tx
+                                && tx.send((id, photo, engine.take())).is_err()
+                            {
                                 bus.send(Event::Photo(id, Err(anyhow::anyhow!("Se interrumpió Vello")), None));
                             }
                         }
@@ -401,6 +414,7 @@ impl Loader {
                 }
             }
         });
+        device
     }
     pub fn monitor(&mut self, ui: &egui::Ui) -> bool {
         let Some(points) = ui.input(|i| i.viewport().monitor_size) else {

@@ -469,7 +469,7 @@ impl App {
         self.hud.previews.clear();
     }
     pub fn home(&mut self) {
-        if self.display.gpu.is_some() {
+        if self.loader.active() {
             self.release_media();
         }
         self.scan_pending = false;

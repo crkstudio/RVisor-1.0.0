@@ -6,8 +6,9 @@ use std::{ffi::c_void, ptr, sync::Arc};
 pub struct Render {
     raw: *mut sys::mpv_render_context,
     _mpv: Arc<libmpv2::Mpv>,
-    _wake: Box<egui::Context>,
-    gpu: RenderState,
+    wake_ctx: Box<egui::Context>,
+    gpu: Option<RenderState>,
+    preview: Option<egui::TextureHandle>,
     pixels: Vec<u32>,
     target: Option<(wgpu::Texture, egui::TextureId)>,
 }
@@ -19,7 +20,11 @@ fn param(type_: sys::mpv_render_param_type, data: *mut c_void) -> sys::mpv_rende
 }
 
 impl Render {
-    pub fn new(gpu: RenderState, context: egui::Context, mpv: Arc<libmpv2::Mpv>) -> Result<Self> {
+    pub fn new(
+        gpu: Option<RenderState>,
+        context: egui::Context,
+        mpv: Arc<libmpv2::Mpv>,
+    ) -> Result<Self> {
         let mut args = [
             param(
                 sys::mpv_render_param_type_MPV_RENDER_PARAM_API_TYPE,
@@ -42,15 +47,21 @@ impl Render {
         Ok(Self {
             raw,
             _mpv: mpv,
-            _wake: ctx,
+            wake_ctx: ctx,
             gpu,
+            preview: None,
             pixels: vec![],
             target: None,
         })
     }
+    pub fn accelerate(&mut self, gpu: RenderState) {
+        self.preview = None;
+        self.gpu = Some(gpu);
+    }
     pub fn clear(&mut self) {
-        if let Some((_, id)) = self.target.take() {
-            self.gpu.renderer.write().free_texture(&id);
+        self.preview = None;
+        if let (Some(gpu), Some((_, id))) = (&self.gpu, self.target.take()) {
+            gpu.renderer.write().free_texture(&id);
         }
         self.pixels = vec![];
     }
@@ -62,7 +73,7 @@ impl Render {
         pixels: egui::Vec2,
         thumb: Option<(u64, crate::Bus)>,
     ) -> Result<egui::TextureId> {
-        let max = self.gpu.device.limits().max_texture_dimension_2d;
+        let max = wgpu::Limits::default().max_texture_dimension_2d;
         let shrink = (max as f32 / pixels.max_elem()).min(1.);
         let [w, h] = [pixels.x, pixels.y].map(|v| ((v * shrink).round() as u32).clamp(1, max));
         ensure!(
@@ -74,7 +85,13 @@ impl Render {
             height: h,
             depth_or_array_layers: 1,
         };
-        let resized = self.texture().is_none_or(|tex| tex.size() != size);
+        let resized = if self.gpu.is_some() {
+            self.texture().is_none_or(|tex| tex.size() != size)
+        } else {
+            self.preview
+                .as_ref()
+                .is_none_or(|t| t.resolution() != [w as usize, h as usize])
+        };
         let changed = unsafe { sys::mpv_render_context_update(self.raw) } != 0;
         if resized || changed {
             let mut dims = [w as i32, h as i32];
@@ -105,38 +122,54 @@ impl Render {
             for pixel in &mut self.pixels {
                 *pixel |= 0xff000000;
             }
-            if resized {
-                let tex = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("mpv"),
-                    size,
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                    view_formats: &[],
-                });
-                let mut renderer = self.gpu.renderer.write();
-                if let Some((_, id)) = self.target.take() {
-                    renderer.free_texture(&id);
+            if let Some(gpu) = &self.gpu {
+                if resized {
+                    let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                        label: Some("mpv"),
+                        size,
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                        view_formats: &[],
+                    });
+                    let mut renderer = gpu.renderer.write();
+                    if let Some((_, id)) = self.target.take() {
+                        renderer.free_texture(&id);
+                    }
+                    let id = renderer.register_native_texture(
+                        &gpu.device,
+                        &tex.create_view(&Default::default()),
+                        wgpu::FilterMode::Linear,
+                    );
+                    self.target = Some((tex, id));
                 }
-                let id = renderer.register_native_texture(
-                    &self.gpu.device,
-                    &tex.create_view(&Default::default()),
-                    wgpu::FilterMode::Linear,
+                let tex = self.texture().unwrap();
+                gpu.queue.write_texture(
+                    tex.as_image_copy(),
+                    bytemuck::cast_slice(&self.pixels),
+                    wgpu::TexelCopyBufferLayout {
+                        bytes_per_row: Some(w * 4),
+                        ..Default::default()
+                    },
+                    size,
                 );
-                self.target = Some((tex, id));
+            } else {
+                let image = egui::ColorImage::from_rgba_premultiplied(
+                    [w as usize, h as usize],
+                    bytemuck::cast_slice(&self.pixels),
+                );
+                if let Some(texture) = &mut self.preview {
+                    texture.set(image, egui::TextureOptions::LINEAR);
+                } else {
+                    self.preview = Some(self.wake_ctx.load_texture(
+                        "mpv",
+                        image,
+                        egui::TextureOptions::LINEAR,
+                    ));
+                }
             }
-            let tex = self.texture().unwrap();
-            self.gpu.queue.write_texture(
-                tex.as_image_copy(),
-                bytemuck::cast_slice(&self.pixels),
-                wgpu::TexelCopyBufferLayout {
-                    bytes_per_row: Some(w * 4),
-                    ..Default::default()
-                },
-                size,
-            );
         }
         if let Some((id, bus)) = thumb {
             let mut data = Vec::with_capacity(64 * 48 * 4);
@@ -154,7 +187,10 @@ impl Render {
                 bus.send(crate::Event::Thumbnail(id, data));
             }
         }
-        Ok(self.target.as_ref().unwrap().1)
+        Ok(self
+            .preview
+            .as_ref()
+            .map_or_else(|| self.target.as_ref().unwrap().1, |tex| tex.id()))
     }
 }
 impl Drop for Render {
